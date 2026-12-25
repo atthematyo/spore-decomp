@@ -1,2 +1,3 @@
 # va  diff-bytes  reason
 00900370  149  other: sniff encoding from stream is complete; the pad vs truncate insert shape differs (memcpy of an empty range, inlined DoInsertValues argument setup), 158 vs 151 bytes flags: /O2 /MD /Gy /TP /GS- /arch:SSE2
+00900410 98 layout: StylesheetFactory::CreateResource: complete source (was a stub), 495 of 503 bytes, 99% of the instructions, same calls and frame. The whole body sits inside the MIME type test (that gives retail's push eax for the zeros). Left: retail puts the UTF-16 branch behind the first return, keeps both copies of Close() and joins them only at the release of the sheet; early returns, a success flag, a result variable and both orders of the encoding test each merge or copy other tails. flags: /O2 /MD /Gy /TP /GS-
