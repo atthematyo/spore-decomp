@@ -1,2 +1,3 @@
 # va  diff-bytes  reason
+00e90e00 8 slot: c2force-equivalent (two slot directives), 604 of 604 bytes, 99% closeness. Rewritten: the scale is blended by an inline helper with a clamped step, and the squares are added as y, z, x. Left: retail keeps the old scale at [esp+0x14] and the far distance at [esp+0x10], ours the other way round.
 00e91060 185 complete; MakeView factory, size 312 vs 296, colour materialisation and vtable-store scheduling differ; equiv FAIL memory pool @4d460014 flags: /O2 /MD /Gy /TP /arch:SSE /fp:fast /GS-
