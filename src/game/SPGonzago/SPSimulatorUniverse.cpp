@@ -1265,8 +1265,8 @@ __declspec(noinline) bool BioProtectorSort::CompareAndCheck(cGameNoun* a, cGameN
     return !bA;
 }
 
-struct cPlayerUFOSimulator { float GetMaxTravelDistance(); };   // 0x00ffbfc0
-cPlayerUFOSimulator* __cdecl GetUFOSimulator();                 // 0x00ffbe50
+struct cSPSimulatorPlayerUFO { float GetMaxTravelDistance(); };   // 0x00ffbfc0
+cSPSimulatorPlayerUFO* __cdecl GetUFOSimulator();                 // 0x00ffbe50
 extern "C" float __cdecl FUN_010434e0(const float* a, const float* b);   // 0x010434e0, the distance on the galaxy's plane
 extern "C" int __fastcall cEmpireFUN_00c30c60(struct cEmpire* empire);   // 0x00c30c60
 struct PlanetList { cCivData** mpBegin; cCivData** mpEnd; int size() const { return (int)(mpEnd - mpBegin); } cCivData* operator[](int n) const { return mpBegin[n]; } };

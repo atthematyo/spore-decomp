@@ -225,8 +225,6 @@ SP::cPlanetaryArtifact::cPlanetaryArtifact()
 
 
 struct SpaceModeSettings { uint8_t mPad00[0x138]; float mFarDistance; float mFarScale; };   // +0x138, +0x13c
-static __forceinline Vector3 Between(const Vector3& a, const Vector3& b) { Vector3 r; r.x = a.x - b.x; r.y = a.y - b.y; r.z = a.z - b.z; return r; }
-static __forceinline float Length(const Vector3& v) { return sqrtf(v.x * v.x + v.y * v.y + v.z * v.z); }
 #define VCALL0(R, o, off) ((R (__thiscall*)(void*))VF(o, off))((void*)(o))
 static __forceinline float Approach(float from, float to, float t)
 {
