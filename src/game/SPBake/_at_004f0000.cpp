@@ -55,6 +55,8 @@ extern "C" unsigned char g_013f1140[];   // 0x013f1140  ForceGrid vtable
 struct LightMemPool;
 extern LightMemPool* g_pLocalLight;     // 0x016c8b44  g_pSPMemPool
 extern const float g_150ca80[4];    // 0x0150ca80  4 x 1.0f
+extern const uint32_t g_13f1110[4]; // 0x013f1110  4 x 0x7fffffff, the absolute-value mask
+extern const float g_13f1120[4];    // 0x013f1120  4 x 1.0f
 extern const short g_150ca90[8];    // 0x0150ca90  {256, 32, 4, 0, ...}  grid cell strides
 
 struct Axis { float x; float y; float PaddingForAlignment[1]; };
@@ -1427,55 +1429,97 @@ bool ForceGrid_s004f96a0::Build(float radius)
     return true;
 }
 
-struct SFQueryView {
-    float mX[4], mY[4], mZ[4];
-    float mRadiusSq[4], mInvRadiusSq[4], mStrength[4];
-};
-
 // @ 0x004fa5a0
+// Inline assembly in the original as well: it writes every index and advances the output by the sign bits.
 uint32_t Query(const FieldQuery* q, int* pOut, float threshold)
 {
-    const Vector3& pos = q->mPoint;
-    int count = q->mCount;
-    const SFQueryView* p = (const SFQueryView*)((const char*)q->mpFields + count * 32 - 128);
-    int idx = count - 1;
-    int* pFirst = pOut;
-    float total = 0.0f;
-    int last;
-    do {
-        for (int k = 0; k < 4; ++k) {
-            float ax = p->mX[k] - pos.x;
-            float ay = p->mY[k] - pos.y;
-            float az = p->mZ[k] - pos.z;
-            if (ax < 0.0f) ax = -ax;
-            if (ay < 0.0f) ay = -ay;
-            if (az < 0.0f) az = -az;
-            float dx = ax - q->mX[k];
-            float dy = ay - q->mY[k];
-            float dz = az - q->mZ[k];
-            if (dx < 0.0f) dx = 0.0f;
-            if (dy < 0.0f) dy = 0.0f;
-            if (dz < 0.0f) dz = 0.0f;
-            float d2 = dx * dx + dy * dy + dz * dz;
-            float c = 0.0f;
-            if (d2 < p->mRadiusSq[k]) {
-                float t = d2 * p->mInvRadiusSq[k] - 1.0f;
-                t = t * t;
-                c = t * t * p->mStrength[k];
-            }
-            total += c;
-            if (c > 0.0f)
-                *pOut++ = idx - k;
-        }
-        p--;
-        last = idx - 3;
-        idx -= 4;
-    } while (last > 0);
-    if (total < threshold)
-        return 0;
-    return (uint32_t)(pOut - pFirst);
+    __asm {
+        mov eax, q
+        movss xmm1, [eax]FieldQuery.mPoint
+        movss xmm2, [eax]FieldQuery.mPoint[4]
+        movss xmm3, [eax]FieldQuery.mPoint[8]
+        shufps xmm1, xmm1, 0
+        shufps xmm2, xmm2, 0
+        shufps xmm3, xmm3, 0
+        xorps xmm4, xmm4
+        mov edi, pOut
+        mov ecx, [eax]FieldQuery.mCount
+        mov edx, [eax]FieldQuery.mpFields
+        mov eax, ecx
+        shl eax, 5
+        lea edx, [edx + eax - 0x80]
+        sub ecx, 1
+    nextBlock:
+        xorps xmm0, xmm0
+        movaps xmm5, [edx]
+        movaps xmm6, [edx + 0x10]
+        movaps xmm7, [edx + 0x20]
+        subps xmm5, xmm1
+        subps xmm6, xmm2
+        subps xmm7, xmm3
+        mov eax, q
+        andps xmm5, g_13f1110
+        andps xmm6, g_13f1110
+        andps xmm7, g_13f1110
+        subps xmm5, [eax]
+        subps xmm6, [eax + 0x10]
+        subps xmm7, [eax + 0x20]
+        maxps xmm5, xmm0
+        maxps xmm6, xmm0
+        maxps xmm7, xmm0
+        mulps xmm5, xmm5
+        mulps xmm6, xmm6
+        mulps xmm7, xmm7
+        addps xmm5, xmm6
+        addps xmm5, xmm7
+        movaps xmm6, xmm5
+        cmpltps xmm6, [edx + 0x30]
+        mulps xmm5, [edx + 0x40]
+        subps xmm5, g_13f1120
+        mulps xmm5, xmm5
+        mulps xmm5, xmm5
+        mulps xmm5, [edx + 0x50]
+        andps xmm5, xmm6
+        cmpltps xmm0, xmm5
+        movmskps esi, xmm0
+        addps xmm4, xmm5
+        sub edx, 0x80
+        mov [edi], ecx
+        mov eax, esi
+        and eax, 8
+        shr eax, 1
+        add edi, eax
+        sub ecx, 1
+        mov [edi], ecx
+        mov eax, esi
+        and eax, 4
+        add edi, eax
+        sub ecx, 1
+        mov [edi], ecx
+        add esi, esi
+        mov eax, esi
+        and eax, 4
+        add edi, eax
+        sub ecx, 1
+        mov [edi], ecx
+        add esi, esi
+        and esi, 4
+        add edi, esi
+        sub ecx, 1
+        jge nextBlock
+        movhlps xmm1, xmm4
+        addps xmm4, xmm1
+        movaps xmm1, xmm4
+        shufps xmm1, xmm1, 1
+        addss xmm4, xmm1
+        mov eax, edi
+        sub eax, pOut
+        shr eax, 2
+        xor ecx, ecx
+        ucomiss xmm4, threshold
+        cmovb eax, ecx
+    }
 }
-
 inline double Abs(double v)
 {
     volatile float rounded = (float)v;
