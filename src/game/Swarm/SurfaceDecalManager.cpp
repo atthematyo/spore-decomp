@@ -98,8 +98,8 @@ struct ISurfaceTarget {
   virtual void Slot1();
   virtual void Slot2();
   virtual void Slot3();
-  virtual char ProjectPoint(const Vec3* src, Vec3* dstPos, Vec3* outNormal,
-                            int arg3, float surfaceDist, int arg5);  // slot 4 (+0x10)
+  virtual bool ProjectPoint(const Vec3* src, Vec3* dstPos, Vec3* outNormal,
+                            int arg3, void* surfaceDist, int arg5);  // slot 4 (+0x10)
 };
 
 struct ISurfaceRenderer {
@@ -346,72 +346,65 @@ class cSurfaceDecalManager {
 
 using EA::Swarm::cSurfaceDecalManager;
 
+// A vector built from its components, so that a returned value is constructed in place.
+struct SurfaceVec3 : Vec3 {
+  SurfaceVec3(float px, float py, float pz) { x = px; y = py; z = pz; }
+};
+
+static __forceinline SurfaceVec3 Cross(const Vec3& a, const Vec3& b) {
+  return SurfaceVec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+}
+
+static __forceinline float Dot(const Vec3& a, const Vec3& b) {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
 // @ 0x00a7fe20
 void cSurfaceDecalManager::UpdateDecal(EA::Swarm::cDecal* decal)
 {
   DecalCell* cell = decal ? (DecalCell*)((char*)decal - 8) : 0;
 
-  uint16_t modCount = cell->mDecal.mTransform.mModificationCount;
-  if (cell->mLastModCount == modCount)
+  const EA::Swarm::cTransform& transform = cell->mDecal.mTransform;
+  if (cell->mLastModCount == transform.mModificationCount)
     return;
 
-  cell->mLastModCount = modCount;
-  cell->mAxisX = cell->mDecal.mTransform.mRotation.xAxis;
-  cell->mAxisY = cell->mDecal.mTransform.mRotation.yAxis;
+  cell->mLastModCount = transform.mModificationCount;
+  cell->mAxisX = transform.mRotation.xAxis;
+  cell->mAxisY = transform.mRotation.yAxis;
 
-  if (mSurface == 0) {
-    cell->mPosition = cell->mDecal.mTransform.mTranslation;
-    cell->mPosition.z = 0.0f;
-  } else {
-    float surfaceDist = mSurfaceDistance;
-    Vec3 normal = MakeVec3(0.0f, 0.0f, 0.0f);
-    char hit = mSurface->ProjectPoint(&cell->mDecal.mTransform.mTranslation,
-                                      &cell->mPosition, &normal, 0, surfaceDist, 0);
-    if (hit != 0) {
-      Vec3 tangent;
-      float normalX = normal.x;
-      float normalY = surfaceDist;
-      float normalZ = 0.0f;
-      float dotY = normalX * cell->mAxisY.x + (cell->mAxisY.z * normalY + cell->mAxisY.y * normalZ);
-      float dotX = (cell->mAxisX.z * normalY + cell->mAxisX.y * normalZ) + cell->mAxisX.x * normalX;
-      float absDotY = dotY < 0.0f ? -dotY : dotY;
-      float absDotX = dotX < 0.0f ? -dotX : dotX;
-      if (absDotY <= absDotX) {
-        tangent.x = cell->mAxisY.y * normalY - cell->mAxisY.z * normalZ;
-        Vec3* normAxis = EA::Swarm::normalized_00539440(&normal, &tangent);
-        cell->mAxisX = *normAxis;
-        cell->mAxisY.x = cell->mAxisX.z * normalZ - cell->mAxisX.y * normalY;
-        cell->mAxisY.y = cell->mAxisX.x * normalY - cell->mAxisX.z * normalX;
-        cell->mAxisY.z = cell->mAxisX.y * normalX - cell->mAxisX.x * normalZ;
+  Vec3& position = cell->mPosition;
+  ISurfaceTarget* const surface = mSurface;
+  if (surface != 0) {
+    Vec3 normal;
+    if (surface->ProjectPoint(&transform.mTranslation, &position, &normal, 0, mArray70, 0)) {
+      // Lay the decal in the surface: keep the axis that is closer to the plane, rebuild the other one from it.
+      Vec3 axis;
+      if (fabs(Dot(cell->mAxisX, normal)) < fabs(Dot(cell->mAxisY, normal))) {
+        cell->mAxisY = *EA::Swarm::normalized_00539440(&axis, &Cross(normal, cell->mAxisX));
+        cell->mAxisX = Cross(cell->mAxisY, normal);
       } else {
-        tangent.x = cell->mAxisX.z * normalZ - cell->mAxisX.y * normalY;
-        Vec3* normAxis = EA::Swarm::normalized_00539440(&normal, &tangent);
-        cell->mAxisY = *normAxis;
-        cell->mAxisX.x = cell->mAxisY.y * normalY - cell->mAxisY.z * normalZ;
-        cell->mAxisX.y = cell->mAxisY.z * normalX - cell->mAxisY.x * normalY;
-        cell->mAxisX.z = cell->mAxisY.x * normalZ - cell->mAxisY.y * normalX;
+        cell->mAxisX = *EA::Swarm::normalized_00539440(&axis, &Cross(cell->mAxisY, normal));
+        cell->mAxisY = Cross(normal, cell->mAxisX);
       }
-      float surfaceOffset = cell->mSurfaceOffset;
-      cell->mPosition.x = surfaceOffset * normalX + cell->mPosition.x;
-      cell->mPosition.y = surfaceOffset * normalZ + cell->mPosition.y;
-      cell->mPosition.z = surfaceOffset * normalY + cell->mPosition.z;
+      const float offset = cell->mSurfaceOffset;
+      position.x += offset * normal.x;
+      position.y += offset * normal.y;
+      position.z += offset * normal.z;
     }
+  } else {
+    cell->mPosition = transform.mTranslation;
+    cell->mPosition.z = 0.0f;
   }
 
   SurfaceDecalQuadSet* quadSet = cell->mState;
   if (quadSet != 0) {
-    if (cell->mPosition.x < quadSet->mBounds.mMin.x)
-      quadSet->mBounds.mMin.x = cell->mPosition.x;
-    if (quadSet->mBounds.mMax.x < cell->mPosition.x)
-      quadSet->mBounds.mMax.x = cell->mPosition.x;
-    if (cell->mPosition.y < quadSet->mBounds.mMin.y)
-      quadSet->mBounds.mMin.y = cell->mPosition.y;
-    if (quadSet->mBounds.mMax.y < cell->mPosition.y)
-      quadSet->mBounds.mMax.y = cell->mPosition.y;
-    if (cell->mPosition.z < quadSet->mBounds.mMin.z)
-      quadSet->mBounds.mMin.z = cell->mPosition.z;
-    if (quadSet->mBounds.mMax.z < cell->mPosition.z)
-      quadSet->mBounds.mMax.z = cell->mPosition.z;
+    EA::Swarm::cBoundingBox& bounds = quadSet->mBounds;
+    if (position.x < bounds.mMin.x) bounds.mMin.x = position.x;
+    if (position.x > bounds.mMax.x) bounds.mMax.x = position.x;
+    if (position.y < bounds.mMin.y) bounds.mMin.y = position.y;
+    if (position.y > bounds.mMax.y) bounds.mMax.y = position.y;
+    if (position.z < bounds.mMin.z) bounds.mMin.z = position.z;
+    if (position.z > bounds.mMax.z) bounds.mMax.z = position.z;
   }
 }
 
