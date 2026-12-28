@@ -150,41 +150,77 @@ class Resample_s0114_e990 { public:
 
 // @ 0x0114e780
 namespace rw { namespace audio { namespace core {
-__declspec(noinline) PosDst InterpRamp(u32 pos, s32 step, u32 end, const f32* src, f32* dst)
+// Linear interpolation at 16.16 fixed-point steps.  Inline assembly in the original: ebp holds a value inside the
+// loop, the scratch float lives at [esp], and the two results come back in eax and edx.
+PosDst InterpRamp(u32 pos, s32 step, u32 end, const f32* src, f32* dst)
 {
-    if (pos < end) {
-        static f32 kFracBias[1] = { -128.0f };      // 0xC3000000
-        s32 limit = (s32)(end - (u32)step);         // end - step
-        if ((s32)pos < limit) {
-            do {
-                const u32 whole = pos >> 16;
-                const f32 s0 = src[whole];
-                const f32 s1 = src[whole + 1];
-                U32F32 cv; cv.u = (pos & 0xFFFFu) | 0x43000000u;
-                const f32 frac = kFracBias[0] + cv.f;
-                *dst++ = s0 + (s1 - s0) * frac;
-                pos += (u32)step;
-            } while ((s32)pos < limit);
-            limit += step;
-            if ((s32)pos >= limit) {
-                PosDst r = { pos, dst };
-                return r;
-            }
-        }
-        const u32 whole = pos >> 16;
-        f32 s0 = src[whole];
-        if (pos & 0xFFFFu) {
-            const f32 s1 = src[whole + 1];
-            U32F32 cv; cv.u = (pos & 0xFFFFu) | 0x43000000u;
-            s0 = s0 + (s1 - s0) * (kFracBias[0] + cv.f);
-        }
-        *dst++ = s0;
-        pos += (u32)step;
+    __asm {
+        mov eax, pos
+        mov ecx, step
+        mov edx, end
+        mov esi, src
+        mov edi, dst
+        cmp eax, edx
+        jae done
+        push ebp
+        push 0xc3000000
+        movss xmm7, [esp]
+        sub edx, ecx
+        cmp eax, edx
+        jl nextPair
+        add edx, ecx
+        jmp lastSample
+    nextPair:
+        movaps xmm0, xmm7
+        mov ebx, eax
+        and ebx, 0xffff0000
+        shr ebx, 14
+        mov ebp, eax
+        and ebp, 0xffff
+        or ebp, 0x43000000
+        movss xmm1, [esi + ebx]
+        movss xmm2, [esi + ebx + 4]
+        mov [esp], ebp
+        addss xmm0, [esp]
+        subss xmm2, xmm1
+        mulss xmm2, xmm0
+        addss xmm1, xmm2
+        movss [edi], xmm1
+        add edi, 4
+        add eax, ecx
+        cmp eax, edx
+        jl nextPair
+        add edx, ecx
+        cmp eax, edx
+        jge restore
+    lastSample:
+        movaps xmm0, xmm7
+        mov ebx, eax
+        and ebx, 0xffff0000
+        shr ebx, 14
+        mov ebp, eax
+        and ebp, 0xffff
+        or ebp, 0x43000000
+        test eax, 0xffff
+        movss xmm1, [esi + ebx]
+        je whole
+        movss xmm2, [esi + ebx + 4]
+        mov [esp], ebp
+        addss xmm0, [esp]
+        subss xmm2, xmm1
+        mulss xmm2, xmm0
+        addss xmm1, xmm2
+    whole:
+        movss [edi], xmm1
+        add edi, 4
+        add eax, ecx
+    restore:
+        pop ebp
+        pop ebp
+    done:
+        mov edx, edi
     }
-    PosDst r = { pos, dst };
-    return r;
-}
-}}}  // namespace rw::audio::core
+}}}}  // namespace rw::audio::core
 
 #include "sse_helpers.h"
 // @ 0x0114e860
