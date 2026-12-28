@@ -1154,52 +1154,62 @@ void ForceGrid::FUN_004f90a0(const float* point, float* out)
     }
 }
 // @ 0x004f9180
+// The SSE1 evaluator, with the bucket lookup in C++.
 void ForceGrid::FUN_004f9180(const float* point, float* out)
 {
-    SphereFields* e = GetField(point);
-    if (e == 0) {
+    SphereFields* const fields = GetField(point);
+    ScratchSlots<23>();
+    if (fields == 0) {
         *out = mfNegCost;
         return;
     }
-
-    __m128 p = _mm_loadu_ps(point);
-    __m128 sum = _mm_set_ss(mfNegCost);
-    uint32_t n = *(uint32_t*)((char*)e - 8);
-    __m128 px = _mm_shuffle_ps(p, p, 0);
-    __m128 py = _mm_shuffle_ps(p, p, 0x55);
-    __m128 pz = _mm_shuffle_ps(p, p, 0xaa);
-    __m128 one = _mm_load_ps(g_150ca80);
-    do {
-        __m128 d = _mm_sub_ps(_mm_load_ps(e->mX), px);
-        d = _mm_mul_ps(d, d);
-        __m128 d2 = _mm_sub_ps(_mm_load_ps(e->mY), py);
-        d2 = _mm_mul_ps(d2, d2);
-        d = _mm_add_ps(d, d2);
-        __m128 d3 = _mm_sub_ps(_mm_load_ps(e->mZ), pz);
-        d3 = _mm_mul_ps(d3, d3);
-        d = _mm_add_ps(d, d3);
-
-        __m128 mask = _mm_cmplt_ps(d, _mm_load_ps(e->mRadiusSq));
-        __m128 t = _mm_mul_ps(d, _mm_load_ps(e->mInvRadiusSq));
-        t = _mm_sub_ps(t, one);
-        t = _mm_mul_ps(t, t);
-        t = _mm_mul_ps(t, t);
-        t = _mm_mul_ps(t, _mm_load_ps(e->mStrength));
-        t = _mm_and_ps(t, mask);
-        sum = _mm_add_ps(sum, t);
-
-        e = (SphereFields*)((char*)e + 0x80);
-        n--;
-    } while (n != 0);
-
-    __m128 t = _mm_movehl_ps(sum, sum);
-    sum = _mm_add_ps(sum, t);
-    t = sum;
-    t = _mm_shuffle_ps(t, t, 1);
-    sum = _mm_add_ss(sum, t);
-    *out = _mm_cvtss_f32(sum);
+    __asm {
+        mov eax, point
+        mov ebx, this
+        mov edx, fields
+        xorps xmm0, xmm0
+        movss xmm0, [ebx]ForceGrid.mfNegCost
+        movups xmm1, [eax]
+        mov ecx, [edx - 8]
+        movaps xmm2, xmm1
+        movaps xmm3, xmm1
+        shufps xmm1, xmm1, 0
+        shufps xmm2, xmm2, 0x55
+        shufps xmm3, xmm3, 0xaa
+        movaps xmm4, g_150ca80
+    nextBlock:
+        movaps xmm5, [edx]
+        subps xmm5, xmm1
+        mulps xmm5, xmm5
+        movaps xmm6, [edx + 0x10]
+        subps xmm6, xmm2
+        mulps xmm6, xmm6
+        addps xmm5, xmm6
+        movaps xmm7, [edx + 0x20]
+        subps xmm7, xmm3
+        mulps xmm7, xmm7
+        addps xmm5, xmm7
+        movaps xmm6, xmm5
+        cmpltps xmm6, [edx + 0x30]
+        mulps xmm5, [edx + 0x40]
+        subps xmm5, xmm4
+        mulps xmm5, xmm5
+        mulps xmm5, xmm5
+        mulps xmm5, [edx + 0x50]
+        andps xmm5, xmm6
+        addps xmm0, xmm5
+        add edx, 0x80
+        sub ecx, 1
+        jne nextBlock
+        movhlps xmm1, xmm0
+        addps xmm0, xmm1
+        movaps xmm1, xmm0
+        shufps xmm1, xmm1, 1
+        addss xmm0, xmm1
+        mov ecx, out
+        movss [ecx], xmm0
+    }
 }
-
 // @ 0x004fa470
 Vector3* FractV(Vector3* out, const Vector3* v, Vector3* iout)
 {
