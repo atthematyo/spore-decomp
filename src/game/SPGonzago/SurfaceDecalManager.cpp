@@ -282,16 +282,6 @@ struct SurfaceHalton : EA::Swarm::cHaltonSequence2 {
         const_cast<uint32_t&>(mBase3) = 0;
     }
 };
-// cSPTransform's layout with a constructor that only sets the rotation (inferred: retail copies the identity into a
-// stack slot at +0x14 of a 0x38 byte object and never reads it).
-struct SurfaceTransform {
-    unsigned short mFlags;
-    unsigned short mModificationCount;
-    cSPVector3 mTranslation;
-    float mScale;
-    SurfaceRotation mRotation;
-    SurfaceTransform() { mRotation.Assign(gSurfaceIdentity); }
-};
 static inline SurfacePoint SurfaceTimes(const SurfacePoint& v, float s)
 {
     return SurfacePoint(v.x * s, v.y * s);
@@ -323,7 +313,8 @@ void cSurfaceDecal::EmitRing(float size)
 	const cSPVector3 up = circle.mbRelative ? *(const cSPVector3*)gSurfaceAltUp : SurfaceNormalize(circle.mCenter);
 
 	{
-		SurfaceTransform unused;
+		// retail sets up a transform here and never reads it
+		cSPTransform unused(gSurfaceIdentity);
 	}
 	SurfaceRotation basis;
 	basis.xAxis = cSPVector3(circle.mFacing.y * up.z - circle.mFacing.z * up.y,
@@ -338,7 +329,8 @@ void cSurfaceDecal::EmitRing(float size)
 	sequence.set(SP::sMathRandom.RandomUint32Uniform(12000));
 	for (int i = 0; i < count; ++i) {
 		const SurfacePoint point = SurfaceTimes(SquareToCircle((const SurfacePoint&)sequence.mPoint), circle.mRadius - size);
-		const cSPVector3 pos = SurfaceSum(SurfaceRotate(basis, cSPVector3(point.x, point.y, 0.0f)), center);
+		const cSPVector3 local(point.x, point.y, 0.0f);
+		const cSPVector3 pos = SurfaceSum(SurfaceRotate(basis, local), center);
 		slots.push_back(tSlot(circle.mbRelative ? pos : FUN_00afa510(pos, circle.mAltitude)));
 		sequence.inc();
 	}
