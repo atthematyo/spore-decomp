@@ -72,6 +72,186 @@ __declspec(noinline) void nSPCreatureAnim::baked_animation_s009ac530::GetFrameRa
     }
 }
 
+#undef Accum
+#undef RotInv
+namespace port_0099cba0 { struct Quaternion; Quaternion __cdecl QuatAccumulate(const Quaternion& a, const Quaternion& b); }
+namespace nSPCreatureAnim { struct goal_pos_rot; __declspec(noalias) void __fastcall Unitize(goal_pos_rot* goal); }
+namespace mig_009acac0 {
+struct Quat {
+  float x, y, z, w;
+  __forceinline Quat() {}
+  __forceinline Quat(float a, float b, float c, float d) : x(a), y(b), z(c), w(d) {}
+  __forceinline Quat(const Quat& o) : x(o.x), y(o.y), z(o.z), w(o.w) {}
+  __forceinline Quat& operator=(const Quat& o) { x = o.x; y = o.y; z = o.z; w = o.w; return *this; }
+
+};
+struct Vec3 {
+  float x, y, z;
+  __forceinline Vec3() {}
+  __forceinline Vec3(float a, float b, float c) : x(a), y(b), z(c) {}
+};
+struct Vec4 {
+  float x, y, z, w;
+  __forceinline Vec4() {}
+  __forceinline Vec4(float a, float b, float c, float d) : x(a), y(b), z(c), w(d) {}
+  __forceinline Vec4& operator=(const Vec4& o) { x = o.x; y = o.y; z = o.z; w = o.w; return *this; }
+
+};
+__declspec(noalias) Quat Accum(const Quat&, const Quat&);
+#define RotInv ((Vec3(__cdecl*)(const Quat&, const Vec3&))&nSPCreatureAnim::QuatRotateInverse)
+
+__forceinline Quat operator-(const Quat& a, const Quat& b) { return Quat(a.x - b.x, a.y - b.y, a.z - b.z, a.w - b.w); }
+__forceinline Quat operator+(const Quat& a, const Quat& b) { return Quat(a.x + b.x, a.y + b.y, a.z + b.z, a.w + b.w); }
+__forceinline Quat operator*(const Quat& a, float s) { return Quat(a.x * s, a.y * s, a.z * s, a.w * s); }
+__forceinline Vec4 operator+(const Vec4& a, const Vec4& b) { return Vec4(a.x + b.x, a.y + b.y, a.z + b.z, a.w + b.w); }
+__forceinline Vec4 operator*(const Vec4& a, float s) { return Vec4(a.x * s, a.y * s, a.z * s, a.w * s); }
+__forceinline float Dot(const Quat& a, const Quat& b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }
+__forceinline Quat AddQuat(const Quat& a, const Quat& b) { if (Dot(a, b) < 0.0f)
+    return a - b;
+  return a + b; }
+__forceinline Quat MulConj(const Quat& a, const Quat& b) {
+  const float bx = -b.x, by = -b.y, bz = -b.z, bw = b.w;
+  return Quat(a.x * bw + a.w * bx - a.z * by + a.y * bz, a.y * bw + a.w * by + a.z * bx - a.x * bz, a.z * bw - a.y * bx + a.w * bz + a.x * by, a.w * bw - a.x * bx - a.y * by - a.z * bz);
+}
+struct BlendTransform {
+  Vec4 pos; Quat rot; float weight;
+  __forceinline BlendTransform() {}
+  __forceinline BlendTransform(const Vec4& p, const Quat& q, float s);
+  __forceinline void Accumulate(const BlendTransform& src, float s) {
+    const Vec3 p(src.pos.x * s, src.pos.y * s, src.pos.z * s); pos.x += p.x; pos.y += p.y; pos.z += p.z; pos.w += src.pos.w * s;
+    rot = AddQuat(rot, src.rot * s);
+    weight += src.weight * s;
+  }
+};
+__forceinline float Clamp(float x, float lo, float hi) { const float v = x > lo ? x : lo; return v > hi ? hi : v; }
+__forceinline float Max(float a, float b) { return a > b ? a : b; }
+__forceinline float Min(float a, float b) { return a > b ? b : a; }
+__forceinline BlendTransform::BlendTransform(const Vec4& p, const Quat& q, float s) : pos(p), rot(q), weight(s) {}
+__forceinline BlendTransform operator*(const BlendTransform& a, float s) { return BlendTransform(a.pos * s, a.rot * s, a.weight * s); }
+__forceinline BlendTransform operator+(const BlendTransform& a, const BlendTransform& b) { return BlendTransform(a.pos + b.pos, AddQuat(a.rot, b.rot), a.weight + b.weight); }
+__forceinline BlendTransform Blend(const BlendTransform& a, float s, const BlendTransform& b, float t) { return BlendTransform(a.pos * s + b.pos * t, AddQuat(a.rot * s, b.rot * t), a.weight * s + b.weight * t); }
+__forceinline BlendTransform Lerp(const BlendTransform& a, const BlendTransform& b, float t) { const float v = 1.0f - t; return a * v + b * t; }
+__forceinline float LerpF(float a, float b, float t) { const float v = 1.0f - t; return a * v + b * t; }
+__forceinline Vec4 LerpV(const Vec4& a, const Vec4& b, float t) { const float v = 1.0f - t; return Vec4(a.x * v + b.x * t, a.y * v + b.y * t, a.z * v + b.z * t, a.w * v + b.w * t); }
+__forceinline Quat LerpQ(const Quat& a, const Quat& b, float t) { return AddQuat(a * (1.0f - t), b * t); }
+__forceinline void SetLerp(BlendTransform& o, const BlendTransform& a, const BlendTransform& b, float t) {
+  const float v = 1.0f - t;
+  o.pos.x = a.pos.x * v + b.pos.x * t; o.pos.y = a.pos.y * v + b.pos.y * t; o.pos.z = a.pos.z * v + b.pos.z * t; o.pos.w = a.pos.w * v + b.pos.w * t;
+  o.rot = AddQuat(a.rot * v, b.rot * t); o.weight = a.weight * v + b.weight * t; }
+struct baked_animation_frame {
+  uint32_t Flags; float Time; float Scale;
+  BlendTransform root; BlendTransform second;
+};
+struct baked_animation_data {
+  uint32_t MagicBANI, SizeBytes, Version, NumBodies, NumFrames;
+  float Duration; uint32_t pad_18[8];
+  baked_animation_frame* GetFrame(uint32_t i) {
+    return (baked_animation_frame*)((char*)this + 0x38 + (NumBodies * 8 + 0x54) * i);
+  }
+};
+struct anim_pose_accum {
+  uint32_t pad_00[0x110/4];
+  float scaleSum, weightSum, rootPos[4]; Quat rootRot; float rootRotWeight;
+  float rootDeltaPos[3], rootDeltaPosW; Quat rootDeltaRot; float rootDeltaRotW;
+  float walkDeltaPos[3], walkDeltaPosW; Quat walkDeltaRot; float walkDeltaRotW;
+  float moveDeltaPos[3], moveDeltaPosW; Quat moveDeltaRot; float moveDeltaRotW;
+};
+struct anim_prev_state {
+  uint32_t pad_00[0x2c/4];
+  BlendTransform root, second;
+  float prevRootPos[3]; Quat prevRootRot;
+  float prevSecondPos[3]; Quat prevSecondRot;
+};
+struct baked_animation_s009acac0 {
+  baked_animation_data* data; uint32_t CurrentNumFrames, LRUSequence;
+  char Filename[260]; int RefCount;
+  void Evaluate(float time, anim_pose_accum* pose, anim_prev_state* prev, float w,
+                bool accumulateDeltas, bool accumulateRaw, bool skipDeltas);
+};
+
+// @ 0x009ACAC0
+void baked_animation_s009acac0::Evaluate(float time, anim_pose_accum* pose, anim_prev_state* prev,
+                                float w, bool accumulateDeltas, bool accumulateRaw,
+                                bool skipDeltas) {
+  LRUSequence = g_bakedAnimIdCounter;
+  g_bakedAnimIdCounter++;
+  float duration = data ? data->Duration : 0.0f;
+  time = Clamp(time, 0.0f, duration);
+  uint32_t start, end;
+  ((nSPCreatureAnim::baked_animation_s009ac530*)this)->GetFrameRange(time, (int*)&start, (int*)&end);
+  baked_animation_data* d = data;
+  uint32_t stride = d->NumBodies * 8 + 0x54;
+  baked_animation_frame* fa = (baked_animation_frame*)((char*)d + stride * start + 0x38);
+  uint32_t flags = fa->Flags;
+  bool keyedFoot = (flags >> 1) & 1;
+  bool overrideGait = (flags >> 2) & 1;
+  float scale;
+  BlendTransform root;
+  BlendTransform second;
+  if (start == end) {
+    scale = fa->Scale;
+    root.pos.x = fa->root.pos.x; root.pos.y = fa->root.pos.y; root.pos.z = fa->root.pos.z; root.pos.w = fa->root.pos.w;
+    root.rot = fa->root.rot; root.weight = fa->root.weight;
+    second.pos.x = fa->second.pos.x; second.pos.y = fa->second.pos.y; second.pos.z = fa->second.pos.z; second.pos.w = fa->second.pos.w;
+    second.rot = fa->second.rot; second.weight = fa->second.weight;
+  } else {
+    baked_animation_frame* fb = (baked_animation_frame*)((char*)d + stride * end + 0x38);
+    const float ta = fa->Time;
+    float u = (time - ta) / (fb->Time - ta);
+    const float v = 1.0f - u;
+    scale = LerpF(fa->Scale, fb->Scale, u);
+    SetLerp(root, fa->root, fb->root, u);
+    SetLerp(second, fa->second, fb->second, u);
+  }
+  const float weight = w;
+  pose->scaleSum += scale * w;
+  pose->weightSum += w;
+  if (accumulateRaw) { prev->root.Accumulate(root, w); prev->second.Accumulate(second, w); }
+  if (!accumulateDeltas) return;
+  nSPCreatureAnim::Unitize((nSPCreatureAnim::goal_pos_rot*)&root); nSPCreatureAnim::Unitize((nSPCreatureAnim::goal_pos_rot*)&second);
+  *(Vec4*)pose->rootPos = *(Vec4*)pose->rootPos + root.pos * w;
+  if (!skipDeltas) {
+    if (!keyedFoot) {
+      const Vec3 e((root.pos.x-prev->prevRootPos[0])*w, (root.pos.y-prev->prevRootPos[1])*w, (root.pos.z-prev->prevRootPos[2])*w);
+      pose->rootDeltaPos[0]+=e.x; pose->rootDeltaPos[1]+=e.y; pose->rootDeltaPos[2]+=e.z;
+      pose->rootDeltaPosW += w;
+    }
+    Vec3 d((second.pos.x-prev->prevSecondPos[0])*w, (second.pos.y-prev->prevSecondPos[1])*w, (second.pos.z-prev->prevSecondPos[2])*w);
+    const Vec3& r = RotInv(prev->prevSecondRot, d);
+    pose->walkDeltaPos[0]+=r.x; pose->walkDeltaPos[1]+=r.y; pose->walkDeltaPos[2]+=r.z;
+    pose->walkDeltaPosW += w;
+    if (!overrideGait) {
+      pose->moveDeltaPos[0]+=r.x; pose->moveDeltaPos[1]+=r.y; pose->moveDeltaPos[2]+=r.z;
+      pose->moveDeltaPosW += w;
+    }
+  }
+  prev->prevRootPos[0]=root.pos.x; prev->prevRootPos[1]=root.pos.y; prev->prevRootPos[2]=root.pos.z;
+  prev->prevSecondPos[0]=second.pos.x; prev->prevSecondPos[1]=second.pos.y; prev->prevSecondPos[2]=second.pos.z;
+  Quat rq = root.rot * w;
+  pose->rootRot = AddQuat(pose->rootRot, rq);
+  pose->rootRotWeight += root.weight * w;
+  if (!skipDeltas) {
+    if (!keyedFoot) {
+      const Quat d = MulConj(rq, prev->prevRootRot);
+      pose->rootDeltaRot = Accum(pose->rootDeltaRot, d);
+      pose->rootDeltaRotW += w;
+    }
+    const Quat d2 = MulConj(second.rot * w, prev->prevSecondRot);
+    pose->walkDeltaRot = AddQuat(pose->walkDeltaRot, d2);
+    pose->walkDeltaRotW += w;
+    if (!overrideGait) {
+      pose->moveDeltaRot = Accum(pose->moveDeltaRot, d2);
+      pose->moveDeltaRotW += w;
+    }
+  }
+  prev->prevRootRot = root.rot; prev->prevSecondRot = second.rot;
+}
+}  // namespace mig_009acac0
+// a.x * bw + a.w * bx - a.z * by + a.y * bz|a.y * bw + a.w * by + a.z * bx - a.x * bz|a.z * bw - a.y * bx + a.w * bz + a.x * by|a.w * bw - a.x * bx - a.y * by - a.z * bz
+
+#undef Accum
+#undef RotInv
+
 // @ 0x009adb30
 static __declspec(noinline) void __stdcall FUN_009adb30(int* st, float* out, int param_1, float* param_2)
 {
