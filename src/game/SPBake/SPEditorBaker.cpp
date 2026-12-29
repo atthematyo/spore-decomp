@@ -67,6 +67,7 @@ bool gbLoadExtraResources = false;  // 0x015D115C
 #include "EA/Stopwatch.h"
 #include "EA/ResourceMan/Resource.h"
 #include "rw/math/fpu/VectorTemplates.h"
+#include "SPGonzago/VectorOperators.h"
 #include "types.h"
 #include "SP/cIMaterialManager.h"
 #include "SP/cIPropertyManager.h"
@@ -1063,6 +1064,8 @@ struct TransformVec_s0041e090 { void clearDtors();    void resize(unsigned int);
 struct RefVector {
     void* mBegin; void* mEnd; void* mCap;
     RefVector() { mBegin = 0; mEnd = 0; mCap = 0; }
+    enum Unset { kUnset };
+    RefVector(Unset) {}                                   // members left for the caller to set
     ~RefVector();                                         // @ 0x0041EB80
     RefVector& operator=(const RefVector& o);             // @ 0x0041EBE0
     void push_back(const Ref& v);                         // @ 0x0041EF20
@@ -4381,7 +4384,7 @@ struct LoadTask {
 // ---- items of slice s00419000 end
 
 // ---- items of slice s0041aa40 begin (TODO(rewrite): local stubs, replace by canonical classes)
-struct Elem24 { unsigned int pad[6]; };
+struct Elem24 { unsigned int pad[6]; Elem24* Identity(int tag); };
 struct Elem24VectorBase {
     Elem24* mpBegin;
     Elem24* mpEnd;
@@ -4493,7 +4496,7 @@ struct IdVec {                               // eastl::vector<uint32_t>
 };
 struct WideBufA { const wchar_t* c_str() const { return (const wchar_t*)mpData; } uint32_t mpData; uint32_t pad[0x85]; WideBufA(); __forceinline ~WideBufA() { ((WideFixedBuf*)this)->ReleaseHeap(); } };  // 0x0041d660 / 0x004292a0
 struct WideBufB { const wchar_t* c_str() const { return (const wchar_t*)mpData; } uint32_t mpData; uint32_t pad[0x105]; WideBufB(); __forceinline ~WideBufB() { ((WideFixedBuf*)this)->ReleaseHeap(); } }; // 0x0041d6c0 / 0x004292a0
-struct ByteBuf  { uint32_t mpData; uint32_t pad[0x85]; ByteBuf(); ~ByteBuf(); };    // 0x0041d720 / 0x00429300
+struct BlockBytes  { uint32_t mpData; uint32_t pad[0x85]; BlockBytes(); ~BlockBytes(); };    // 0x0041d720 / 0x00429300
 struct IStream_s0041_c1d0 { virtual void v0(); virtual void v1(); virtual void v2(); virtual void v3(); virtual void v4();
 virtual void v5();
 virtual void v6();
@@ -6627,6 +6630,14 @@ struct Part_s0041_a0c0 {
 };
 // ---- items of slice s0041a0c0 end
 
+struct ByteBuf {
+    uint8_t* mBegin; uint8_t* mEnd; uint8_t* mCapacity; uint32_t mAllocator[2];
+    ByteBuf() {}
+    ~ByteBuf();                                                                               // 0x0041e5d0
+};
+struct ByteBuffer { char* mBegin; ByteBuffer(uint32_t n, const struct Allocator* alloc); };   // 0x00423be0
+char** __cdecl FillCharRange(char** out, char* first, unsigned count, char* value);           // 0x004c6ae0
+namespace mig_s00425a80 { struct ThreadedPtr; struct ThreadedVec { ThreadedPtr* erase(ThreadedPtr* first, ThreadedPtr* last); }; }   // 0x00426280
 // ---- items of slice s0041aaa0 begin (TODO(rewrite): local stubs, replace by canonical classes)
 // ---- items of slice s0041bd50 begin (TODO(rewrite): local stubs, replace by canonical classes)
 struct BoundsVec3 {
@@ -6641,22 +6652,70 @@ template <class T> inline const T& Min(const T& a, const T& b) { return (b < a) 
 struct BoundsBox {
     BoundsVec3 lo;
     BoundsVec3 hi;
+    BoundsBox() { ((BoundingBox*)this)->Reset(); }
     inline bool IsEmpty() const { return lo[0] > hi[0]; }
-    void Reset();                                        // 0x00409c00
     void Extend(const BoundsVec3& p);               // 0x0041bd50
 };
 // ---- items of slice s0041bd50 end
 float MaxComponent(const BoundsVec3* v);                  // 0x0041bf30
 BoundsVec3 MaxVec(const BoundsVec3& a, const BoundsVec3& b);  // 0x0041bfb0
 BoundsVec3 MinVec(const BoundsVec3& a, const BoundsVec3& b);  // 0x0041c0c0
-struct CompVec {                                         // vector of component models
-    void* mpBegin; void* mpEnd; void* mpCapacity;
-    void Free();                                         // 0x0041eb80
+// The mesh models of a baked object, held by reference.
+struct ModelRef {
+    SP::cMeshData* mpObject;
+    operator SP::cMeshData*() const { SP::cMeshData* model = mpObject; return model; }
+    SP::cMeshData* operator->() const { SP::cMeshData* model = mpObject; return model; }
 };
-// Extends box by every point of the 0xe-stream of each model in comps.
-static void ExtendByComponents(BoundsBox& box, const CompVec& comps);
-struct Transform_s0041_aaa0 { uint32_t d[0x5c / 4]; };   // 0x5c bytes
-void __fastcall Transform_Ctor(Transform_s0041_aaa0*);   // placeholders for thiscall helpers
+struct ModelTag { ModelTag() {} };
+struct Elem24;
+struct ModelList : RefVector {
+    uint32_t mAllocator[2];                                                  // 0x0c
+    __forceinline ModelList(const ModelTag& tag = ModelTag()) : RefVector(kUnset) { ((RefVector_s0040_aeb0*)this)->Construct(&tag); }
+    int size() const { return (int)((ModelRef*)mEnd - (ModelRef*)mBegin); }
+    ModelRef& operator[](int i) { ModelRef& model = ((ModelRef*)mBegin)[i]; return model; }
+    void clear() { ((mig_s00425a80::ThreadedVec*)this)->erase((mig_s00425a80::ThreadedPtr*)mBegin, (mig_s00425a80::ThreadedPtr*)mEnd); }
+};
+struct SweepModels : RefVector {
+    uint32_t mAllocator[2];                                                  // 0x0c
+    __forceinline SweepModels(const ModelTag& tag = ModelTag()) { ((Elem24*)mAllocator)->Identity((int)&tag); }
+    int size() const { return (int)((ModelRef*)mEnd - (ModelRef*)mBegin); }
+    ModelRef& operator[](int i) { ModelRef& model = ((ModelRef*)mBegin)[i]; return model; }
+    void clear() { ((mig_s00425a80::ThreadedVec*)this)->erase((mig_s00425a80::ThreadedPtr*)mBegin, (mig_s00425a80::ThreadedPtr*)mEnd); }
+};
+// A vector copied field by field.
+struct SweepVec3 : BoundsVec3 {
+    SweepVec3(const BoundsVec3& v) { x = v.x; y = v.y; z = v.z; }
+    SweepVec3(const rw::math::fpu::Vector3Value& v) { x = v.x; y = v.y; z = v.z; }
+};
+struct ParamInfo {
+    uint32_t mType;
+    Transform mTransform;                                                    // 0x04
+    int mID;                                                                 // 0x3c
+    uint32_t mRest[7];
+};
+struct SweepHeader {
+    BoundsVec3 mMin;                                                         // 0x00
+    BoundsVec3 mMax;                                                         // 0x0c
+    float mStep;                                                             // 0x18
+    uint8_t mCounts[8];                                                      // 0x1c
+};
+struct SweepHeaderData { uint32_t mWords[9]; };
+inline void FillChars(char* first, uint32_t n, char& value)
+{
+    char* begin = first;
+    char* pos = begin;
+    char* end;
+    FillCharRange(&end, pos, n, &value);
+}
+struct SweepBytes : ByteBuf {
+    __forceinline SweepBytes(uint32_t n, const ModelTag& tag = ModelTag()) {
+        ((ByteBuffer*)this)->ByteBuffer::ByteBuffer(n, (const ::Allocator*)&tag);
+        char value = 0;
+        FillChars((char*)mBegin, n, value);
+        mEnd = mBegin + n;
+    }
+    int size() const { int count = (int)(mEnd - mBegin); return count; }
+};
 struct IController {
     virtual void p0();
     virtual void p1();
@@ -6738,11 +6797,10 @@ struct IWriter {
     virtual void p13();
     virtual void Write(const void* data, int size);                                 // slot 14, 0x38
 };
-BoundsVec3* __cdecl Vec3Sub_s0041_aaa0(BoundsVec3* out, const BoundsVec3* a, const BoundsVec3* b); // 0x41db10
-int   __cdecl FindComponentIndex(unsigned id, int a, int b, int c, int d); // 0x71ddc0
+// The bounds of one object over every setting of its parameters.
 struct ParamSweep {
-    BoundsBox* begin;        // 0x00
-    BoundsBox* end;          // 0x04
+    BoundsBox* begin;     // 0x00
+    BoundsBox* end;       // 0x04
     int     pad08[3];
     int     counts[8];    // 0x14
     int     handles[8];   // 0x34
@@ -6750,17 +6808,41 @@ struct ParamSweep {
     IController* ctl;     // 0x58
     void*   obj;          // 0x5c
 
-    // @ 0x41aaa0
-    bool Build(void* object, IWriter* out);
+    bool Build(void* object, IWriter* out);                                  // 0x0041aaa0
+    int size() const { return (int)(end - begin); }
+    BoundsBox& operator[](int i) { return begin[i]; }
 };
-static inline unsigned QuantNibble(float v, float step)
+// Grows box by the points of one position array.
+__forceinline void ExtendByPoints(BoundsBox& box, const char* point, int count, int stride)
 {
-    float q = v / step;
-    int c = (int)floorf(q + 0.5f);
-    if ((float)c < q) c++;
-    unsigned u = 15;
-    return (unsigned)(c < 16 ? c : u) & 0xf;
+    while (--count >= 0) {
+        box.Extend(*(const BoundsVec3*)point);
+        point += stride;
+    }
 }
+__forceinline void ExtendByArray(BoundsBox& box, SP::cEltArrayRef& points)
+{
+    int count = ((int*)&points)[0];
+    const char* data = ((const char**)&points)[1];
+    ExtendByPoints(box, data, count, ((uint16_t*)&points)[5]);
+}
+#define FIND_POSITIONS(model) SP::FindEltArrayIndex(model, (SP::tMDSemantic)1, -1, (SP::tMDDataType)3, (SP::tMDElementClass)0xe)
+__forceinline SP::cEltArrayRef& PositionArray(SP::cMeshData* model, int i) { return *(SP::cEltArrayRef*)(((char**)model)[2] + i * 0x20 + 0x10); }
+// The value at t between the ends of a parameter's range.
+__forceinline float SampleParam(const float& low, const float& high, float t)
+{
+    float origin = low;
+    float size = high - origin;
+    size = t * size;
+    return origin + size;
+}
+__forceinline float LargestSide(const SweepVec3& size)
+{
+    ScratchSlots<5>();
+    return MaxComponent(&size);
+}
+inline BoundsBox& Sample(BoundsBox& box) { BoundsBox& sample = box; return sample; }
+#define RWV(v) ((const rw::math::fpu::Vector3Template<float, 0>&)(v))
 // ---- items of slice s0041aaa0 end
 
 
@@ -12350,124 +12432,120 @@ bool CollectAndDestroy(unsigned int a, unsigned int b)
     return v.Collect(a, b);
 }
 
-// Byte buffer for 0x0041aaa0: the slice (which declares no operator new[]) lowers new[]/delete[]
-// to the scalar ??2/??3 calls; the module's operator new[] overloads would pick ??_U/??_V.
-struct RawByte_s0041_aaa0 {
-    unsigned char b;
-    static void* operator new[](size_t n) { return ::operator new(n); }
-    static void operator delete[](void* p) { ::operator delete(p); }
-};
-
-static void ExtendByComponents(BoundsBox& box, const CompVec& comps)
-{
-    int cnt = (int)(((char*)comps.mpEnd - (char*)comps.mpBegin) >> 2);
-    for (int i = 0; i < cnt; i++) {
-        char* model = ((char**)comps.mpBegin)[i];
-        int e = FindComponentIndex((unsigned)model, 1, -1, 3, 0xe);
-        if (e < 0)
-            continue;
-        char* stream = *(char**)(model + 8) + e * 0x20 + 0x10;
-        int n = *(int*)stream;
-        char* pt = *(char**)(stream + 4);
-        int stride = *(uint16_t*)(stream + 0xa);
-        while (--n >= 0) {
-            box.Extend(*(const BoundsVec3*)pt);
-            pt += stride;
-        }
-    }
-}
-
 // @ 0x0041aaa0
+// Bakes the bounds of an object: one box when it has no parameters, else a grid of boxes over the parameter
+// ranges, stored as 4-bit offsets from the common bounds.  Local names were picked by an /Od slot-order search, so some
+// do not describe their roles: outInfo = packed bytes, pRecord = file header, pHigh/low = parameter ranges.
 bool ParamSweep::Build(void* object, IWriter* out)
 {
     obj = object;
     ctl = *(IController**)object;
 
-    Transform_s0041_aaa0 xforms[32];
-    for (int i = 0; i < 32; i++) Transform_Ctor(&xforms[i]);
+    ParamInfo pRig[32];
+    int n = ctl->EnumParams(obj, pRig, 32);
+    SweepHeaderData pRecord = {};
 
-    int n = ctl->EnumParams(obj, xforms, 32);
-    float minV[8], maxV[8];
-    float hdr[9];
-    hdr[0] = hdr[1] = hdr[2] = hdr[3] = hdr[4] = hdr[5] = hdr[6] = 0.0f;
-    hdr[7] = 0.0f; hdr[8] = 0.0f;
-
-    if (n != 0) {
-        int total = 1;
-        for (int i = 0; i < n; i++) {
-            handles[i] = ((int*)&xforms[i])[0];
-            ctl->GetParamRange(obj, handles[i], &minV[i], &maxV[i], 0);
-            ctl->SetParam(obj, handles[i], minV[i], 0);
-            counts[i] = 4;
-            total <<= 2;
-        }
-        for (int i = n; i < 8; i++) { handles[i] = 0; counts[i] = 0; }
-        numParams = n;
-
-        int idx[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-        for (;;) {
-            BoundsBox box;
-            box.Reset();
-            CompVec comps = {0, 0, 0};
-            ctl->GetComponents(obj, &comps);
-            ExtendByComponents(box, comps);
-            int p = numParams - 1;
-            while (++idx[p] >= counts[p]) {
-                idx[p] = 0;
-                ctl->SetParam(obj, handles[p], minV[p], 0);
-                if (--p < 0) {
-                    // all samples gathered
-                    BoundsVec3 lo = begin->lo, hi = begin->hi;
-                    BoundsVec3 lo2 = begin->lo, hi2 = begin->hi;
-                    for (int k = 1; k < total; k++) {
-                        BoundsVec3 t;
-                        hi = MinVec(hi, begin[k].hi);
-                        hi2 = MaxVec(hi2, begin[k].hi);
-                        lo = MaxVec(lo, begin[k].lo);
-                        lo2 = MinVec(lo2, begin[k].lo);
-                    }
-                    BoundsVec3 t1, t2;
-                    float l1 = MaxComponent(Vec3Sub_s0041_aaa0(&t1, &lo, &lo2));
-                    float l2 = MaxComponent(Vec3Sub_s0041_aaa0(&t2, &hi2, &hi));
-                    float step = (l1 <= l2 ? l2 : l1) / 15.0f;
-                    hdr[0] = lo.x; hdr[1] = lo.y; hdr[2] = lo.z;
-                    hdr[3] = hi.x; hdr[4] = hi.y; hdr[5] = hi.z;
-                    hdr[6] = step;
-                    unsigned char* pk = (unsigned char*)&hdr[7];
-                    for (int k = 0; k < 8; k++) pk[k] = (unsigned char)counts[k];
-                    out->Write(hdr, 0x24);
-
-                    unsigned char* buf = (unsigned char*)new RawByte_s0041_aaa0[total * 3];
-                    unsigned char* w = buf;
-                    for (int k = 0; k < total; k++) {
-                        BoundsVec3 a, b, ta, tb;
-                        a = *Vec3Sub_s0041_aaa0(&ta, &lo, (BoundsVec3*)&begin[k]);
-                        b = *Vec3Sub_s0041_aaa0(&tb, (BoundsVec3*)&begin[k].hi, &hi2);
-                        w[0] = (unsigned char)((QuantNibble(a.x, step) << 4) | QuantNibble(b.x, step));
-                        w[1] = (unsigned char)((QuantNibble(a.y, step) << 4) | QuantNibble(b.y, step));
-                        w[2] = (unsigned char)((QuantNibble(a.z, step) << 4) | QuantNibble(b.z, step));
-                        w += 3;
-                    }
-                    out->Write(buf, total * 3);
-                    delete[] (RawByte_s0041_aaa0*)buf;
-                    comps.Free();
-                    return true;
-                }
+    if (n == 0) {
+        BoundsBox box;
+        ModelList models;
+        ctl->GetComponents(obj, &models);
+        for (int i = 0, count = models.size(); i < count; ++i) {
+            int e = FIND_POSITIONS(models[i]);
+            if (e >= 0) {
+                SP::cEltArrayRef& points = PositionArray(models[i], e);
+                ExtendByArray(box, points);
             }
-            float lo = minV[p];
-            float v = lo + ((float)idx[p] / (float)(counts[p] - 1)) * (maxV[p] - lo);
-            ctl->SetParam(obj, handles[p], v, 0);
         }
+        if (box.IsEmpty())
+            return false;
+        ((SweepHeader&)pRecord).mMin = box.lo;
+        ((SweepHeader&)pRecord).mMax = box.hi;
+        out->Write(&pRecord, 0x24);
+        return true;
     }
 
-    // no parameters: single sample
-    BoundsBox box;
-    box.Reset();
-    CompVec comps = {0, 0, 0};
-    ctl->GetComponents(obj, &comps);
-    ExtendByComponents(box, comps);
-    comps.Free();
-    return false;
+    ScratchSlots<4>();
+    float low[8], pHigh[8];
+    int total = 1;
+    for (int i = 0; i < n; ++i) {
+        handles[i] = pRig[i].mID;
+        ctl->GetParamRange(obj, handles[i], &low[i], &pHigh[i], 0);
+        ctl->SetParam(obj, handles[i], low[i], 0);
+        counts[i] = 4;
+        total *= 4;
+    }
+    for (int i = n; i < 8; ++i) {
+        handles[i] = 0;
+        counts[i] = 0;
+    }
+    numParams = n;
+    ((FixedVec1536*)this)->reserve(total);
+
+    SweepModels model;
+    int pIdx[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    for (;;) {
+        BoundsBox bounds;
+        model.clear();
+        ctl->GetComponents(obj, &model);
+        for (int i = 0, count = model.size(); i < count; ++i) {
+            int e = FIND_POSITIONS(model[i]);
+            if (e >= 0) {
+                SP::cEltArrayRef& points = PositionArray(model[i], e);
+                ExtendByArray(bounds, points);
+            }
+        }
+        ((FixedVec1536*)this)->push_back((const BBox_s0040_7280&)bounds);
+        int p = numParams - 1;
+        ScratchSlots<2>();
+    retry:
+        if (++pIdx[p] < counts[p]) {
+            ctl->SetParam(obj, handles[p], SampleParam(low[p], pHigh[p], (float)pIdx[p] / (float)(counts[p] - 1)), 0);
+        } else {
+            pIdx[p] = 0;
+            ctl->SetParam(obj, handles[p], low[p], 0);
+            if (--p >= 0)
+                goto retry;
+            break;
+        }
+    }
+    if (size() != total)
+        __debugbreak();
+
+    SweepVec3 start((*this)[0].lo);
+    SweepVec3 top((*this)[0].hi);
+    SweepVec3 bottom((*this)[0].lo);
+    SweepVec3 maxHigh((*this)[0].hi);
+    for (int i = 1; i < total; ++i) {
+        (BoundsVec3&)top = MinVec(top, Sample(begin[i]).hi);
+        ScratchSlots<9>();
+        (BoundsVec3&)maxHigh = MaxVec(maxHigh, Sample(begin[i]).hi);
+        ScratchSlots<9>();
+        (BoundsVec3&)start = MaxVec(start, Sample(begin[i]).lo);
+        ScratchSlots<9>();
+        (BoundsVec3&)bottom = MinVec(bottom, Sample(begin[i]).lo);
+        ScratchSlots<9>();
+    }
+    const float extent = Max(LargestSide(RWV(maxHigh) - RWV(top)), LargestSide(RWV(start) - RWV(bottom)));
+    float step = extent / 15.0f;
+    ((SweepHeader&)pRecord).mMin = start;
+    ((SweepHeader&)pRecord).mMax = top;
+    ((SweepHeader&)pRecord).mStep = step;
+    for (int i = 0; i < 8; ++i)
+        ((SweepHeader&)pRecord).mCounts[i] = (uint8_t)counts[i];
+    out->Write(&pRecord, 0x24);
+
+    SweepBytes outInfo(total * 3);
+    uint8_t* pPos = outInfo.mBegin;
+    for (int i = 0; i < total; ++i) {
+        SweepVec3 a(RWV(start) - RWV(Sample(begin[i]).lo));
+        SweepVec3 b(RWV(Sample(begin[i]).hi) - RWV(top));
+        *pPos++ = (uint8_t)((Min(SseCeilToInt(a[0] / step), 15) & 0xf) << 4 | (Min(SseCeilToInt(b[0] / step), 15) & 0xf));
+        *pPos++ = (uint8_t)((Min(SseCeilToInt(a[1] / step), 15) & 0xf) << 4 | (Min(SseCeilToInt(b[1] / step), 15) & 0xf));
+        *pPos++ = (uint8_t)((Min(SseCeilToInt(a[2] / step), 15) & 0xf) << 4 | (Min(SseCeilToInt(b[2] / step), 15) & 0xf));
+    }
+    out->Write(outInfo.mBegin, outInfo.size());
+    ScratchSlots<12>();
+    return true;
 }
 
 // @ 0x0041bd50
@@ -12510,7 +12588,7 @@ BoundsVec3 MinVec(const BoundsVec3& a, const BoundsVec3& b)
 // adcur = "have a block list", list/arr = property list and key count, kBlockListProperty = id vector,
 // scratch = package path, ms = package, filePath = database dir, pkg = transform slots,
 // unused = file path, q = scratch bytes, dirPath = resource types, haveList = memory stream.
-// WideBufA/B and ByteBuf sizes and the ScratchSlots<N> in the inline dtors reproduce retail's frame holes.
+// WideBufA/B and BlockBytes sizes and the ScratchSlots<N> in the inline dtors reproduce retail's frame holes.
 // @ 0x0041c1d0
 void DumpBlockDescriptions(int group, int instance)
 {
@@ -12549,7 +12627,7 @@ void DumpBlockDescriptions(int group, int instance)
 
     XfSlot pkg[32];
     WideBufB unused;
-    ByteBuf q;
+    BlockBytes q;
     uint32_t dirPath[6];
     dirPath[0] = g_ResType0; dirPath[1] = g_ResType1; dirPath[2] = g_ResType2;
     dirPath[3] = g_ResType3; dirPath[4] = g_ResType4; dirPath[5] = g_ResType5;
