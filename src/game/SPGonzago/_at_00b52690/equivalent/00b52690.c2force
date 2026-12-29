@@ -1,0 +1,17 @@
+# 0x00b52690: c2's choices that make cl 15.00 build retail's bytes from _at_00b52690.cpp (tools/c2force/c2force.py)
+# c2force-format 1
+swap ?PlaceObjectOnSurface@@YAXPAVcSpatialObject@@PAVhkRigidBody_s00b5_2690@@_NHHHH@Z 237
+swap ?PlaceObjectOnSurface@@YAXPAVcSpatialObject@@PAVhkRigidBody_s00b5_2690@@_NHHHH@Z 239
+swap ?PlaceObjectOnSurface@@YAXPAVcSpatialObject@@PAVhkRigidBody_s00b5_2690@@_NHHHH@Z 233
+swap ?PlaceObjectOnSurface@@YAXPAVcSpatialObject@@PAVhkRigidBody_s00b5_2690@@_NHHHH@Z 235
+swap ?PlaceObjectOnSurface@@YAXPAVcSpatialObject@@PAVhkRigidBody_s00b5_2690@@_NHHHH@Z 238
+swap ?PlaceObjectOnSurface@@YAXPAVcSpatialObject@@PAVhkRigidBody_s00b5_2690@@_NHHHH@Z 241
+swap ?PlaceObjectOnSurface@@YAXPAVcSpatialObject@@PAVhkRigidBody_s00b5_2690@@_NHHHH@Z 329
+swap ?PlaceObjectOnSurface@@YAXPAVcSpatialObject@@PAVhkRigidBody_s00b5_2690@@_NHHHH@Z 332
+swap ?PlaceObjectOnSurface@@YAXPAVcSpatialObject@@PAVhkRigidBody_s00b5_2690@@_NHHHH@Z 335
+swap ?PlaceObjectOnSurface@@YAXPAVcSpatialObject@@PAVhkRigidBody_s00b5_2690@@_NHHHH@Z 328
+swap ?PlaceObjectOnSurface@@YAXPAVcSpatialObject@@PAVhkRigidBody_s00b5_2690@@_NHHHH@Z 262
+swap ?PlaceObjectOnSurface@@YAXPAVcSpatialObject@@PAVhkRigidBody_s00b5_2690@@_NHHHH@Z 296
+swap ?PlaceObjectOnSurface@@YAXPAVcSpatialObject@@PAVhkRigidBody_s00b5_2690@@_NHHHH@Z 297
+swap ?PlaceObjectOnSurface@@YAXPAVcSpatialObject@@PAVhkRigidBody_s00b5_2690@@_NHHHH@Z 327
+scratch ?PlaceObjectOnSurface@@YAXPAVcSpatialObject@@PAVhkRigidBody_s00b5_2690@@_NHHHH@Z t713 ecx

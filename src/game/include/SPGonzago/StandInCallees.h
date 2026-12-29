@@ -1,6 +1,14 @@
 // Hand-written (not generated): members of the file-local stand-in classes that SPGonzago/SPCity.cpp, SPPlanetSim.cpp,
 // SmallFunctions.cpp, SPWeapons.cpp, SPUIProgressBar.cpp and SPCreatureAnim/SPCreatureAnimManager.cpp define, declared once so that callers in
 // other files can name them.
+#if defined(STANDIN_HKENTITY_01088960) && !defined(GAME_SPGONZAGO_STANDIN_HKENTITY_01088960)
+#define GAME_SPGONZAGO_STANDIN_HKENTITY_01088960
+class hkBool_s0108_8960;
+struct hkEntity_s0108_8960 {             // Havok/_at_01080000.cpp
+    void activate();                      // 0x01088ae0
+    hkBool_s0108_8960 isActive() const;   // 0x01088ac0
+};
+#endif
 #if defined(STANDIN_CTRIBEHUT) && !defined(GAME_SPGONZAGO_STANDIN_CTRIBEHUT)
 #define GAME_SPGONZAGO_STANDIN_CTRIBEHUT
 class cTribeHut {                        // SPGonzago/SPTribeHut.cpp
