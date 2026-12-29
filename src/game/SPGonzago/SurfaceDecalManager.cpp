@@ -282,6 +282,9 @@ struct SurfaceHalton : EA::Swarm::cHaltonSequence2 {
         const_cast<uint32_t&>(mBase3) = 0;
     }
 };
+// Retail inlines both constructors here: of the transform only the copy of the identity into mRotation is left.
+inline cSPMatrix3::cSPMatrix3(const rw::math::fpu::Matrix33Template<float, 0>& m) { Assign(m); }
+inline cSPTransform::cSPTransform() : mRotation(gSurfaceIdentity) {}
 static inline SurfacePoint SurfaceTimes(const SurfacePoint& v, float s)
 {
     return SurfacePoint(v.x * s, v.y * s);
@@ -314,7 +317,7 @@ void cSurfaceDecal::EmitRing(float size)
 
 	{
 		// retail sets up a transform here and never reads it
-		cSPTransform unused(gSurfaceIdentity);
+		cSPTransform unused;
 	}
 	SurfaceRotation basis;
 	basis.xAxis = cSPVector3(circle.mFacing.y * up.z - circle.mFacing.z * up.y,

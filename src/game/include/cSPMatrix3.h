@@ -13,7 +13,7 @@ struct cSPVector3;
 #pragma pack(push, 4)
 struct cSPMatrix3 : public rw::math::fpu::Matrix33Template<float,0> /* +0x0 */ {
  public:
-  cSPMatrix3(rw::math::fpu::Matrix33Template<float, 0> const & m) { Assign(m); } // dev only
+  cSPMatrix3(rw::math::fpu::Matrix33Template<float, 0> const &);         // dev only
   cSPVector3 const & operator[](int) const;                              // dev only
   cSPMatrix3(cSPMatrix3 const & o) : rw::math::fpu::Matrix33Template<float, 0>(o) {} // dev only; 0x0041cb40 is Matrix33Template::Assign/operator=, not a cSPMatrix3 constructor
   cSPMatrix3(float, float, float, float, float, float, float, float, float); // dev only

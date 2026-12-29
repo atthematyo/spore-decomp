@@ -87,7 +87,6 @@ struct cSPTransform {
   void PostScaleBy(float);                                               // dev only
   void ClearRotation();                                                  // dev only
   void ClearTranslation();                                               // dev only
-  explicit cSPTransform(rw::math::fpu::Matrix33Template<float, 0> const & r) : mRotation(r) {}
 
  public:  // data (retail offsets)
   unsigned short mFlags;                                       // 0x000 exact:s004a5970
