@@ -425,7 +425,7 @@ struct V_00473810 {  // defined in SPGonzago/SmallFunctions.cpp
     void FUN_00473810(unsigned int);  // 0x00473810
 };
 namespace Ribbon_s00b86500 { struct PathVector; }  void __stdcall BuildPathRibbonOnShell(Ribbon_s00b86500::PathVector*, unsigned int);  // 0x00b86a10
-namespace Ribbon_s00b872c0 { struct PathVector; }  void __stdcall BuildPathRibbon(Ribbon_s00b872c0::PathVector*, unsigned int);  // 0x00b872c0
+namespace Ribbon_s00b86500 { struct PathVector; }  void __stdcall BuildPathRibbon(Ribbon_s00b86500::PathVector*, unsigned int);  // 0x00b872c0
 void __fastcall FUN_00c6ee40(void*, void*, unsigned char, float*);  // 0x00c6ee40
 namespace SP { class cEgg_s00c6_a550 { public: enum EggState { kBroken = 4 }; void SetState(EggState); }; }  // 0x00c6a670
 namespace SP { class cCreatureCamera_s00d2_47f0 { public: void ReloadTuning(); }; class cCreatureCamera_s00d2_5ac0 { public: void UpdateCamera(float); }; }
