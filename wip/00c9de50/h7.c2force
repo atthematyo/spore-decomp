@@ -1,0 +1,4 @@
+unspill ?LoadTribeToolData@cTribeTool_s00c9_de50@SP@@SA_NXZ it
+reg ?LoadTribeToolData@cTribeTool_s00c9_de50@SP@@SA_NXZ it#2 edx
+reg ?LoadTribeToolData@cTribeTool_s00c9_de50@SP@@SA_NXZ it#3 edx
+corder ?LoadTribeToolData@cTribeTool_s00c9_de50@SP@@SA_NXZ $T23854 < _it$23062
