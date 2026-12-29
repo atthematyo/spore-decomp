@@ -251,23 +251,7 @@ bool __cdecl FUN_009b0120(creature_instance_data_s009afda0* c) {
   return false;
 }
 
-// @ 0x009B01E0  cubic smoothstep / blend
-float __cdecl SmoothBlend(float a, float b, float t) {
-  float d = b - a;
-  if ((float)fabs(d) < 1.1754944e-38f) {
-    if (a >= t)
-      return 0.0f;
-    if (t >= b)
-      return 1.0f;
-    return 0.5f;
-  }
-  float x = t > a ? t : a;
-  if (x > b)
-    x = b;
-  t = (x - a) / d;
-  float u2 = t * t;
-  return 3.0f * u2 - (u2 * t + u2 * t);
-}
+float __cdecl SmoothBlend(float low, float high, float x);
 
 // Writes v / |v| to `unit` and |v| to `length`; returns `unit`.
 static inline const checkerlib::vector_3& NormalizeInto(checkerlib::vector_3& unit, const checkerlib::vector_3& v, float* length)
@@ -408,95 +392,76 @@ __declspec(noinline) void* __cdecl FUN_009b0720(void* out, int obj, context_targ
 }
 
 // @ 0x009B07D0  build the orientation basis used by the context/IK update.
-__declspec(noinline) void __cdecl FUN_009b07d0(void* unused, float* quat, void* transform,
-                          float* dirA, float* dirB, void* out)
+extern "C" __declspec(noalias) float* RotateBy(float* out, const float* quat, const float* vec);
+struct Vec { float x, y, z; float* el() { return &x; } Vec() {} Vec(float ax, float ay, float az) : x(ax), y(ay), z(az) {} Vec(const Vec& v) : x(v.x), y(v.y), z(v.z) {} Vec& operator=(const Vec& v) { x = v.x; y = v.y; z = v.z; return *this; } };
+inline Vec SideAxis(const float* q)
 {
-    (void)unused;
-    float rot[3];
-    float rot2[3];
-    float dir[3];
-    float tmp[3];
-    float basis[3];
-    float matrix[9];
-
-    float qx = quat[0], qz = quat[2];
-    float qv[3];
-    qv[0] = -((quat[1] * qx - qz * quat[3]) * 2.0f);
-    qv[1] = -(1.0f - (qz * qz + qx * qx) * 2.0f);
-    qv[2] = -((qz * quat[1] + quat[3] * qx) * 2.0f);
-    fn_0099c1a0(rot, (const float*)transform, qv);
-
-    float dx = dirA[0] - dirB[0];
-    float dy = dirA[1] - dirB[1];
-    float dz = dirA[2] - dirB[2];
-    float len = sqrtf(dx * dx + dy * dy + dz * dz);
-    if (len != 0.0f) {
-        float inv = 1.0f / len;
-        dx *= inv;
-        dy *= inv;
-        dz *= inv;
+    const float x = q[0], y = q[1], z = q[2], w = q[3];
+    return Vec((y * x - z * w) * 2.0f, 1.0f - (z * z + x * x) * 2.0f, (z * y + w * x) * 2.0f);
+}
+inline Vec UpAxis(const float* q)
+{
+    const float x = q[0], y = q[1], z = q[2], w = q[3];
+    return Vec((x * z + y * w) * 2.0f, (z * y - x * w) * 2.0f, 1.0f - (x * x + y * y) * 2.0f);
+}
+inline Vec operator-(Vec v) { return Vec(-v.x, -v.y, -v.z); }
+inline Vec operator-(const Vec& a, const Vec& b) { return Vec(a.x - b.x, a.y - b.y, a.z - b.z); }
+inline Vec operator+(const Vec& a, const Vec& b) { return Vec(a.x + b.x, a.y + b.y, a.z + b.z); }
+inline Vec operator*(const Vec& a, float s) { return Vec(a.x * s, a.y * s, a.z * s); }
+inline float Dot(const Vec& a, const Vec& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+__forceinline Vec Unit(const Vec& v)
+{
+    Vec unit = v;
+    float length = sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
+    if (length != 0.0f) {
+        float inverse = 1.0f / length;
+        unit = Vec(inverse * v.x, inverse * v.y, inverse * v.z);
     }
-    dir[0] = dx;
-    dir[1] = dy;
-    dir[2] = dz;
-
-    float dot = rot[0] * dir[0] + rot[1] * dir[1] + rot[2] * dir[2];
-    if (dot < 0.7f) {
-        if (dot < -0.3f) {
-            if (dot < -0.5f) {
-                float t = SmoothBlend(-1.0f, -0.5f, dot);
-                t = (1.0f - t * 0.8f) - dot;
-                tmp[0] = rot[0] * t + dir[0];
-                tmp[1] = rot[1] * t + dir[1];
-                tmp[2] = rot[2] * t + dir[2];
-                float* r = NormalizeVec3(rot, tmp, 0);
-                dir[0] = r[0]; dir[1] = r[1]; dir[2] = r[2];
-            } else {
-                float k = 0.2f - dot;
-                tmp[0] = rot[0] * k + dir[0];
-                tmp[1] = rot[1] * k + dir[1];
-                tmp[2] = rot[2] * k + dir[2];
-                float* r = NormalizeVec3(tmp, tmp, 0);
-                dir[0] = r[0]; dir[1] = r[1]; dir[2] = r[2];
-            }
-        } else {
-            float t = SmoothBlend(-0.3f, 0.7f, dot);
-            float k = (t * 0.5f + 0.2f) - dot;
-            tmp[0] = rot[0] * k + dir[0];
-            tmp[1] = rot[1] * k + dir[1];
-            tmp[2] = rot[2] * k + dir[2];
-            float l = sqrtf(tmp[0] * tmp[0] + tmp[1] * tmp[1] + tmp[2] * tmp[2]);
-            if (l != 0.0f) {
-                float inv = 1.0f / l;
-                tmp[0] *= inv; tmp[1] *= inv; tmp[2] *= inv;
-            }
-            dir[0] = tmp[0]; dir[1] = tmp[1]; dir[2] = tmp[2];
-        }
-    }
-
-    if (DAT_01550a6c != 0) {
-        tmp[0] = dirB[0] + dir[0];
-        tmp[1] = dirB[1] + dir[1];
-        tmp[2] = dirB[2] + dir[2];
-        dirA = tmp;
-    }
-    rot2[0] = dirA[0]; rot2[1] = dirA[1]; rot2[2] = dirA[2];
-
-    float* pf = basis;
-    if (DAT_01550a6c == 0) {
-        basis[0] = 0.0f; basis[1] = 0.0f; basis[2] = 1.0f;
+    return unit;
+}
+inline const Vec& Normalized(const Vec& v, const Vec& unit = Vec()) { return *(const Vec*)NormalizeVec3((float*)&unit.x, &v.x, 0); }
+struct matrix_33 { float m[9]; };
+__declspec(noinline) void __cdecl FUN_009b07d0(void* unused, float* quat, void* transform, float* dirA, float* dirB, void* out)
+{
+    const float* rotation = (const float*)transform;
+    const Vec& target = *(const Vec*)dirA;
+    const Vec& origin = *(const Vec*)dirB;
+    Vec side;
+    RotateBy(&side.x, rotation, (-SideAxis(quat)).el());
+    Vec dir = Unit(target - origin);
+    float along = Dot(side, dir);
+    if (along >= 0.7f) {
     } else {
-        float qy = quat[1];
-        basis[0] = (qx * qz + qy * quat[3]) * 2.0f;
-        basis[1] = (qz * qy - qx * quat[3]) * 2.0f;
-        basis[2] = 1.0f - (qx * qx + qy * qy) * 2.0f;
-        pf = fn_0099c1a0(qv, (const float*)transform, basis);
+        if (along >= -0.3f)
+            dir = Unit(side * (SmoothBlend(-0.3f, 0.7f, along) * 0.5f + 0.2f - along) + dir);
+        else if (along >= -0.5f)
+            dir = Normalized(side * (0.2f - along) + dir);
+        else
+            dir = Normalized(side * (1.0f - SmoothBlend(-1.0f, -0.5f, along) * 0.8f - along) + dir);
     }
+    Vec tip = DAT_01550a6c ? origin + dir : target;
+    float basis[3][3];
+    const Vec& up = DAT_01550a6c ? *(const Vec*)RotateBy(Vec().el(), rotation, UpAxis(quat).el()) : Vec(0.0f, 0.0f, 1.0f);
+    *(matrix_33*)out = *(matrix_33*)FUN_009b0340(basis, *(const checkerlib::vector_3*)&tip, *(const checkerlib::vector_3*)&origin, 0, 1, 2,
+                                                 checkerlib::vector_3(up.x, up.y, up.z));
+}
 
-    float* m = FUN_009b0340((float (*)[3])matrix, *(const checkerlib::vector_3*)rot2, *(const checkerlib::vector_3*)dirB, 0, 1, 2,
-                            checkerlib::vector_3(pf[0], pf[1], pf[2]));
-    for (int i = 0; i < 9; ++i)
-        ((float*)out)[i] = m[i];
+// @ 0x009B01E0  cubic smoothstep / blend
+float __cdecl SmoothBlend(float a, float b, float t) {
+  float d = b - a;
+  if ((float)fabs(d) < 1.1754944e-38f) {
+    if (a >= t)
+      return 0.0f;
+    if (t >= b)
+      return 1.0f;
+    return 0.5f;
+  }
+  float x = t > a ? t : a;
+  if (x > b)
+    x = b;
+  t = (x - a) / d;
+  float u2 = t * t;
+  return 3.0f * u2 - (u2 * t + u2 * t);
 }
 
 // @ 0x009B0CB0
