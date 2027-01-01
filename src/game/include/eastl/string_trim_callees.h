@@ -6,7 +6,10 @@
 namespace eastl {
 struct allocator_s0057_e480;
 template <typename T, typename A> class basic_string_s0057_e480 { public: void trim(); };   // 0x0057eda0
-template <typename T> struct basic_string_s554170 { void ltrim(); void rtrim(); };   // 0x00554170, 0x005541e0
+template <typename T> struct basic_string_s554170 {
+    void ltrim();                        // 0x00554170
+    __declspec(noalias) void rtrim();    // 0x005541e0, writes only the string itself
+};
 }
 
 #endif
