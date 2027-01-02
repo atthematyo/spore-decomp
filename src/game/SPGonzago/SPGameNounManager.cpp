@@ -5777,6 +5777,9 @@ struct PendingList : NounPtrList_s00b211e0 {
         mAnchor.mpPrev = node;
     }
 };
+tGameDataVector* CreateSphereVector();                           // 0x00b21080
+void ClearSphereVector(tGameDataVector* vector);                 // 0x00d3d420
+bool IsSphere(SP::cGameData* data, uint32_t classID);            // 0x00b1e500
 void FUN_00b22f20();                                             // 0x00b22f20
 void FUN_00b22fa0();                                             // 0x00b22fa0
 // The noun manager as this function sees it: it overrides a virtual function of the manager's second base class, so
@@ -5855,8 +5858,8 @@ void NounReset::Manager::OnReset(tNounResetRequest* request)
         }
 
         SphereRefs& spheres = *(SphereRefs*)&manager->GetGameDataVector(
-            (tVectorCreateFn)&g_funB21080, (tVectorClearFn)&Fn_00d3d420, (tVectorAddFn)&FUN_00b22fa0,
-            (tVectorMatchFn)&IsGameDataType, 0x2e72cae)->mpBegin;
+            &CreateSphereVector, &ClearSphereVector, (tVectorAddFn)&FUN_00b22fa0,
+            (tVectorMatchFn)&IsSphere, 0x2e72cae)->mpBegin;
         const unsigned sphereCount = spheres.size();
         for (unsigned i = 0; i < sphereCount; ++i) {
             HitSphere* const sphere = spheres[i].mpObject;
