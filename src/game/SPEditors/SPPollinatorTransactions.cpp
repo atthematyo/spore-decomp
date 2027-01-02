@@ -25,6 +25,7 @@ extern void* kVtbl13fc52c[];
 #include "EA/Allocator/FixedAllocatorBase.h"
 #include "EA/Messaging/MessageBasicRC.h"
 #include "eastl/fixed_string.h"
+#include "eastl/cleared_string8.h"
 #include <stdio.h>
 #include "SP/cJob.h"
 #include "SP/cJobManager.h"
@@ -1971,19 +1972,27 @@ struct basic_string_s0061_96c0 {
   T* mpCapacity;
   A mAllocator;
   basic_string_s0061_96c0() : mpBegin(gEmptyString8), mpEnd(gEmptyString8), mpCapacity(gEmptyString8 + 1) {}
-  explicit basic_string_s0061_96c0(const char* s) : mpBegin(0), mpEnd(0), mpCapacity(0) {
-    unsigned n = (unsigned)strlen(s);
+  explicit basic_string_s0061_96c0(const char* s) : mpBegin(0), mpEnd(0), mpCapacity(0) { RangeInitialize(s, s + strlen(s)); }
+  void RangeInitialize(const char* pBegin, const char* pEnd) {
+    const unsigned n = (unsigned)(pEnd - pBegin);
     mpBegin = (char*)operator new(n + 1, "Editor", 0, 0,
                                   "c:\\BuildAgent\\max-spore001-spore\\CMBuild\\SporeEP1_RL\\Core\\UTFKernel\\EASTL\\include\\EASTL/allocator.h",
                                   0xd1);
-    mpCapacity = mpBegin + n + 1;
-    memcpy(mpBegin, s, n + 1);
-    mpEnd = mpBegin + n;
+    mpCapacity = mpBegin + (n + 1);
+    mpEnd = CharStringUninitializedCopy(pBegin, pEnd, mpBegin);
+    *mpEnd = 0;
   }
-  ~basic_string_s0061_96c0() {
-    if ((mpCapacity - mpBegin) > 1) {
-      if (mpBegin) operator delete[](mpBegin);
-    }
+  static char* CharStringUninitializedCopy(const char* pFirst, const char* pLast, char* pDest) {
+    const unsigned n = (unsigned)(pLast - pFirst);
+    memcpy(pDest, pFirst, n);
+    return pDest + n;
+  }
+  ~basic_string_s0061_96c0() { DeallocateSelf(); }
+  void DeallocateSelf() {
+    if ((mpCapacity - mpBegin) > 1) DoFree(mpBegin);
+  }
+  void DoFree(T* p) {
+    if (p) operator delete[](p);
   }
   static basic_string_s0061_96c0& sprintf(basic_string_s0061_96c0* s, const char* fmt, ...);         // 0x00472fe0 (cdecl)
   static basic_string_s0061_96c0& append_sprintf(basic_string_s0061_96c0* s, const char* fmt, ...);  // 0x005f9450 (cdecl)
@@ -5038,10 +5047,8 @@ bool cModelUploadTransaction_s0061_96c0::ConstructRequest(EA::Internet::UTFHTTPR
   mnNextAssetID = *((const uint64_t*)((S_005507a0*)mpAssetMetadata)->f());
   if (mpAssetMetadata) {
     const uint64_t* idp = ((const uint64_t*)((S_005507a0*)mpAssetMetadata)->f());
-    if ((uint32_t)*idp != 0xffffffff || (uint32_t)(*idp >> 32) != 0xffffffff) {
-      EA::Internet::HTTPMultipartFormDataPostBodyStream_s0061_96c0* stream =
-          new ("Pollinator", 0, 0, 0, 0) EA::Internet::HTTPMultipartFormDataPostBodyStream_s0061_96c0;
-      if (stream) stream->AddRef();
+    if (*idp != 0xffffffffffffffffULL) {
+      EA::RefPtr_s0061_96c0<EA::Internet::HTTPMultipartFormDataPostBodyStream> stream(new ("Pollinator", 0, 0, 0, 0) EA::Internet::HTTPMultipartFormDataPostBodyStream);
 
       uint32_t typeCode = mKey.mType;
       const char* contentType = "text/xml";
@@ -5059,7 +5066,7 @@ bool cModelUploadTransaction_s0061_96c0::ConstructRequest(EA::Internet::UTFHTTPR
       ::StrSprintf((::BasicString8*)&summaryStr, "%ls", ((::AssetMetadataSummary*)mpAssetMetadata)->GetSummary());
       ::StrSprintf((::BasicString8*)&typeStr, "0x%08x", mKey.mType);
 
-      if (!stream->AddField("TypeId", typeStr.mpBegin)) {
+      if (!stream.p->AddFormData("TypeId", typeStr.mpBegin)) {
         ((cModelUploadTransaction_s0061_4f20*)this)->OnFailure();
         return false;
       }
@@ -5067,9 +5074,7 @@ bool cModelUploadTransaction_s0061_96c0::ConstructRequest(EA::Internet::UTFHTTPR
       bool idFailed;
       {
         string8_s0061_96c0 idStr;
-        uint64_t id = *((const uint64_t*)((S_005507a0*)mpAssetMetadata)->f());
-        ::StrSprintf((::BasicString8*)&idStr, "%llu", id);
-        idFailed = !stream->AddField("assetId", idStr.mpBegin);
+        idFailed = !stream.p->AddFormData("assetId", ((string8_s0061_96c0*)::StrSprintf((::BasicString8*)&idStr, "%llu", *((const uint64_t*)((S_005507a0*)mpAssetMetadata)->f())))->mpBegin);
       }
       if (idFailed) {
         ((cModelUploadTransaction_s0061_4f20*)this)->OnFailure();
@@ -5077,7 +5082,7 @@ bool cModelUploadTransaction_s0061_96c0::ConstructRequest(EA::Internet::UTFHTTPR
       }
 
       if (summaryStr.mpBegin != summaryStr.mpEnd) {
-        if (!stream->AddField("description", summaryStr.mpBegin)) {
+        if (!stream.p->AddFormData("description", summaryStr.mpBegin)) {
           ((cModelUploadTransaction_s0061_4f20*)this)->OnFailure();
           return false;
         }
@@ -5089,7 +5094,7 @@ bool cModelUploadTransaction_s0061_96c0::ConstructRequest(EA::Internet::UTFHTTPR
         ::StrSprintf((::BasicString8*)&tags, "%ls", ((SP::Pollen::PollinatorAssetMetadata*)mpAssetMetadata)->GetTag(0));
         for (unsigned i = 1; i < tagCount; ++i)
           ((::eastl::basic_string_s005f_8fe0<char>*)&tags)->append_sprintf(", %ls", ((SP::Pollen::PollinatorAssetMetadata*)mpAssetMetadata)->GetTag(i));
-        if (!stream->AddField("tags", tags.mpBegin)) {
+        if (!stream.p->AddFormData("tags", tags.mpBegin)) {
           ((cModelUploadTransaction_s0061_4f20*)this)->OnFailure();
           return false;
         }
@@ -5101,7 +5106,7 @@ bool cModelUploadTransaction_s0061_96c0::ConstructRequest(EA::Internet::UTFHTTPR
         ::StrSprintf((::BasicString8*)&traits, "0x%08x", ((SP::Pollen::PollinatorAssetMetadata*)mpAssetMetadata)->GetConsequenceTrait(0));
         for (unsigned i = 1; i < traitCount; ++i)
           ((::eastl::basic_string_s005f_8fe0<char>*)&traits)->append_sprintf(", 0x%08x", ((SP::Pollen::PollinatorAssetMetadata*)mpAssetMetadata)->GetConsequenceTrait(i));
-        if (!stream->AddField("traitguids", traits.mpBegin)) {
+        if (!stream.p->AddFormData("traitguids", traits.mpBegin)) {
           ((cModelUploadTransaction_s0061_4f20*)this)->OnFailure();
           return false;
         }
@@ -5136,8 +5141,8 @@ bool cModelUploadTransaction_s0061_96c0::ConstructRequest(EA::Internet::UTFHTTPR
           ready = gf;
         }
       }
-      if (!ready || !stream->AddFile("ModelData", ready, contentType, nameStr.mpBegin, 0)) {
-        stream->Abort();
+      if (!ready || !stream.p->AddFormData("ModelData", (EA::IO::IStream*)ready, contentType, nameStr.mpBegin, 0)) {
+        stream.p->Close();
         ((cModelUploadTransaction_s0061_4f20*)this)->OnFailure();
         if (pRes) pRes->Release();
         return false;
@@ -5148,12 +5153,12 @@ bool cModelUploadTransaction_s0061_96c0::ConstructRequest(EA::Internet::UTFHTTPR
       thumbKey.mType = 0x2f7d0004;
       IRecordSource* src = mgr->FindSource(&thumbKey);
       if (!src || !src->GetThumb(&thumbKey, pThumb.Reset(), 1, 6, 1, 0)) {
-        stream->Abort();
+        stream.p->Close();
         ((cModelUploadTransaction_s0061_4f20*)this)->OnFailure();
         return false;
       }
-      if (!stream->AddFile("ThumbnailData", pThumb.p->GetBuffer(), "image/png", nameStr.mpBegin, 0)) {
-        stream->Abort();
+      if (!stream.p->AddFormData("ThumbnailData", (EA::IO::IStream*)pThumb.p->GetBuffer(), "image/png", nameStr.mpBegin, 0)) {
+        stream.p->Close();
         ((cModelUploadTransaction_s0061_4f20*)this)->OnFailure();
         return false;
       }
@@ -5170,7 +5175,7 @@ bool cModelUploadTransaction_s0061_96c0::ConstructRequest(EA::Internet::UTFHTTPR
         if (!have && i == 0) {
           IRecordSource* fb = mgr->FindSource(&thumbKey);
           if (!fb || !fb->GetThumb(&thumbKey, pThumb.Reset(), 1, 6, 1, 0)) {
-            stream->Abort();
+            stream.p->Close();
             ((cModelUploadTransaction_s0061_4f20*)this)->OnFailure();
             return false;
           }
@@ -5180,8 +5185,8 @@ bool cModelUploadTransaction_s0061_96c0::ConstructRequest(EA::Internet::UTFHTTPR
           void* data = pThumb.p->GetBuffer();
           string8_s0061_96c0 field("ImageData");
           if (i != 0) ((::eastl::basic_string_s005f_8fe0<char>*)&field)->append_sprintf("_%d", n);
-          if (!stream->AddFile(field.mpBegin, data, "image/png", nameStr.mpBegin, 0)) {
-            stream->Abort();
+          if (!stream.p->AddFormData(field.mpBegin, (EA::IO::IStream*)data, "image/png", nameStr.mpBegin, 0)) {
+            stream.p->Close();
             ((cModelUploadTransaction_s0061_4f20*)this)->OnFailure();
             return false;
           }
@@ -5192,8 +5197,8 @@ bool cModelUploadTransaction_s0061_96c0::ConstructRequest(EA::Internet::UTFHTTPR
       string8_s0061_96c0 url;
       MapLookup(0x5387572, (String8*)&url);
       EA::Internet::HTTPRequestRef request;
-      if (!EA::Internet::UTFHTTPRequest::CreateHTTPPostRequest(url.mpBegin, stream, 0, request.Reset())) {
-        stream->Abort();
+      if (!EA::Internet::UTFHTTPRequest::CreateHTTPPostRequest(url.mpBegin, (EA::Internet::HTTPMultipartFormDataPostBodyStream_s0061_96c0*)stream.p, 0, request.Reset())) {
+        stream.p->Close();
         // locals unwind (request, url, ...), then the common failure tail below
       } else {
         request.AddRef();
