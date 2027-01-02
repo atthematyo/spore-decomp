@@ -9,8 +9,8 @@ struct cGuard17 { void* p; cGuard17(); ~cGuard17(); };
 
 extern "C" {
   float    __cdecl FUN_00e52b70();
-  char     __cdecl FUN_00e52c70();
-  char     __cdecl FUN_00e52cd0();
+  bool     __cdecl FUN_00e52c70();
+  bool     __cdecl FUN_00e52cd0();
   void*    __cdecl FUN_00e4ce40(void* out);   // 0x00e4ce40 layer catalog lookup
   int      __cdecl FUN_00e4fca0();
   void     __cdecl FUN_00e53340();
@@ -172,53 +172,77 @@ void FUN_00e53340() {
 }
 
 struct CellModeScreen { void Close(); }; // 0x00e19010
+struct Window_e52d80 {
+  virtual void s00(); virtual void s04(); virtual void s08(); virtual void s0c(); virtual void s10(); virtual void s14();
+  virtual void s18(); virtual void s1c(); virtual void s20(); virtual void s24(); virtual void s28(); virtual void s2c();
+  virtual void s30(); virtual void s34(); virtual void s38(); virtual void s3c(); virtual void s40(); virtual void s44();
+  virtual void s48(); virtual void s4c(); virtual void s50(); virtual void s54(); virtual void s58(); virtual void s5c();
+  virtual void s60(); virtual void s64(); virtual void s68(); virtual void s6c(); virtual void s70(); virtual void s74();
+  virtual void s78();
+  virtual void SetFlag(unsigned nFlag, bool bSet);                   // +0x7c
+};
+struct ConfigManager_e52d80 {
+  virtual void s00(); virtual void s04(); virtual void s08(); virtual void s0c(); virtual void s10(); virtual void s14();
+  virtual void s18(); virtual void s1c(); virtual void s20(); virtual void s24(); virtual void s28(); virtual void s2c();
+  virtual unsigned GetValue(unsigned id);                            // +0x30
+};
+static __forceinline void ShowWindow_e52d80(int id, bool bShow) { ((Window_e52d80*)CellGfx17()->mpLayout_90->FindWindowByID(id, 1))->SetFlag(1, bShow); }
+static __forceinline int TutorialMethod_e52d80()
+{
+  cGuard17 guard;
+  return static_cast<const SP::cCellGlobals*>(FUN_00e4ce40(&guard))->tutorialMethod;
+}
+static __forceinline void CountDown_e52d80(float& fTime, float dt) { if (fTime > 0.0f) fTime -= dt; }
+// On for the first 10 of every 30 seconds.
+static __forceinline bool IsBlinkOn_e52d80(float& fTime)
+{
+  while (fTime > 30.0f)
+    fTime -= 30.0f;
+  return fTime < 10.0f;
+}
+static __forceinline bool IsMissionHintDue_e52d80()
+{
+  if (!(((ConfigManager_e52d80*)SP_ConfigManager())->GetValue(0x4ea96cb) > 0))
+    return false;
+  if (CellGame17()->mpSlotData_5190->mField_1c != 1000)
+    return false;
+  if (CellGame17()->mField_51dc)
+    return false;
+  return true;
+}
 // @ 0x00e52d80
-void FUN_00e52d80(float dt) {
-  if (CellGame17()->mTime_51d0 > 0.0f) CellGame17()->mTime_51d0 -= dt;
-  if (CellGame17()->mTime_51cc > 0.0f) CellGame17()->mTime_51cc -= dt;
-  char byteA = (CellGame17()->mTime_51cc <= 0.0f) && (CellGame17()->mpSlotData_5190->mField_69 != 0);
-  bool eq1000 = (CellGame17()->mpSlotData_5190->mField_1c == 1000);
+void FUN_00e52d80(float dt)
+{
+  if (CellGame17()->mTime_51d0 > 0.0f)
+    CellGame17()->mTime_51d0 -= dt;
+  CountDown_e52d80(CellGame17()->mTime_51cc, dt);
+  const bool bGoalReady = !(CellGame17()->mTime_51cc > 0.0f) && CellGame17()->mpSlotData_5190->mField_69 != 0;
+  const bool bComplete = CellGame17()->mpSlotData_5190->mField_1c == 1000;
+  ShowWindow_e52d80(0x44837c0, bGoalReady);
+  ShowWindow_e52d80(0x6455c5e, bComplete);
+  ShowWindow_e52d80(0x652a628, bComplete);
+  ShowWindow_e52d80(0x44827b8, !bComplete);
+  ShowWindow_e52d80(0x4001120, bGoalReady);
 
-  Vis7c(FindWin(0x44837c0), byteA);
-  Vis7c(FindWin(0x6455c5e), eq1000);
-  Vis7c(FindWin(0x652a628), eq1000);
-  Vis7c(FindWin(0x44827b8), !eq1000);
-  Vis7c(FindWin(0x4001120), byteA);
+  if (TutorialMethod_e52d80() != 0 && TutorialMethod_e52d80() != 2)
+    return;
 
-  int layer;
-  { cGuard17 g; layer = static_cast<const SP::cCellGlobals*>(FUN_00e4ce40(&g))->tutorialMethod; }
-  if (layer != 0) {
-    { cGuard17 g2; layer = static_cast<const SP::cCellGlobals*>(FUN_00e4ce40(&g2))->tutorialMethod; }
-    if (layer != 2) return;
+  const bool bFirst = FUN_00e52c70();
+  const bool bSecond = FUN_00e52cd0();
+  ShowWindow_e52d80(0x5af4ae0, bFirst);
+  bool bShow = false;
+  if (bSecond) {
+    float& fTime = CellGfx17()->mField_940;
+    fTime += dt;
+    bShow = IsBlinkOn_e52d80(fTime);
   }
+  ShowWindow_e52d80(0x5af4ae1, bShow);
 
-  char uA = FUN_00e52c70();
-  char cB = FUN_00e52cd0();
-  Vis7c(FindWin(0x5af4ae0), uA);
-
-  int visA = 0;
-  if (cB) {
-    cCellGfx17* gp = CellGfx17();
-    gp->mField_940 += dt;
-    while (gp->mField_940 > 30.0f) gp->mField_940 -= 30.0f;
-    visA = (gp->mField_940 < 10.0f);
-  }
-  Vis7c(FindWin(0x5af4ae1), visA);
-
-  void* cm = SP_ConfigManager();
-  int cfg = (*(int(__thiscall**)(void*, int))((char*)Vt(cm) + 0x30))(cm, 0x4ea96cb);
-  bool bVar1 = false;
-  if (cfg > 0) {
-    if (CellGame17()->mpSlotData_5190->mField_1c == 1000 && CellGame17()->mField_51dc == 0) {
-      bVar1 = true;
-      if (CellGfx17()->mField_938 == 0) CellGfx17()->mField_93c += dt;
-    }
-  }
-  cCellGfx17* gq = CellGfx17();
-  while (gq->mField_93c > 30.0f) gq->mField_93c -= 30.0f;
-  bool visB = (gq->mField_93c < 10.0f);
-  int vis2 = (bVar1 && CellGfx17()->mField_938 == 0 && visB) ? 1 : 0;
-  Vis7c(FindWin(0x5af4ae2), vis2);
+  const bool bHint = IsMissionHintDue_e52d80();
+  if (bHint && !CellGfx17()->mField_938)
+    CellGfx17()->mField_93c += dt;
+  const bool bBlink = IsBlinkOn_e52d80(CellGfx17()->mField_93c);
+  ShowWindow_e52d80(0x5af4ae2, bHint && !CellGfx17()->mField_938 && bBlink);
 }
 
 // --- equivalence checker address annotations
