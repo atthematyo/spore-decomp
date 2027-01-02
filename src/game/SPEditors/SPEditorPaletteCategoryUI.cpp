@@ -35,6 +35,7 @@
 #include "EA/Messaging/HandlerHelpers.h"
 #include "EA/Audio/FactoryBinarySampleData.h"
 #include "EA/ResourceMan/Key.h"
+#include "EA/Point2DT.h"
 #include "SP/cTribePlanner.h"
 #include "SP/cSPEditorPaintLikeThis.h"
 #include "SP/cGonzagoSimulator.h"
@@ -852,13 +853,16 @@ static inline void ResetRef(void** field, int off) {
 }
 void* operator new(unsigned int, const char*, int, int, int, int);   // 0x00f473a0
 void operator delete(void* p);   // 0x00f47380
-struct Rect4 {
+struct Rect4 {  // window area; retail copies it one float at a time, so it has a user copy constructor
   float x1, y1, x2, y2;
+  Rect4() {}
+  Rect4(const Rect4& r) : x1(r.x1), y1(r.y1), x2(r.x2), y2(r.y2) {}
 };
 struct TipString {
   wchar_t* mpBegin;
   wchar_t* mpEnd;
   wchar_t* mpCapacity;
+  int mAllocator;  // +0xc: the string is 16 bytes on the stack (retail frame layout)
   TipString() : mpBegin(gEmptyString16), mpEnd(gEmptyString16), mpCapacity(gEmptyString16 + 1) {}
   ~TipString() {
     if ((((int)mpCapacity - (int)mpBegin) & ~1) > 2 && mpBegin)
@@ -866,19 +870,12 @@ struct TipString {
   }
   void append(const wchar_t* s);  // lib_eatext basic_string::append (0x5c3d90)
 };
-struct cSPUILayout_s005c_4500 {  // stack-only stand-in; keeps the pre-existing dtor reference
-  char pad[0x18];
-  cSPUILayout_s005c_4500();  // 0x810000
-  ~cSPUILayout_s005c_4500();  // 0x811fe0
-  bool Init(const uint32_t* key, int a, uint32_t b);  // 0x8120d0
-  void Shutdown(int a);  // 0x811ad0
-};
 struct PackInfo_s005c_4500 {
   int id;  // +0
   int pad4;
   uint32_t layoutInstance;  // +8
-  char iconKey[0xc];  // +0xc image key (first word non-zero when present)
-  char iconKey2[0xc];  // +0x18 second image key
+  EA::ResourceMan::Key iconKey;  // +0xc image key (first word non-zero when present)
+  EA::ResourceMan::Key iconKey2;  // +0x18 second image key
   cString name;  // +0x24
 };
 struct PackVec {
@@ -887,13 +884,14 @@ struct PackVec {
 };
 class cSPUIStdDrawable { public:
 };
-struct cSPUITooltipWinProc_s005c_4500 {
-  cSPUITooltipWinProc_s005c_4500(const wchar_t* name, uint32_t id, const wchar_t* text, const Vec2* offset, int a, const void* b,
-                      int c);  // 0x835e30
+struct cSPUITooltipWinProc_s005c_4500 {  // the real constructor takes the offset as a point by reference
+  char mData[0x68];
+  cSPUITooltipWinProc_s005c_4500(const wchar_t* name, uint32_t id, const wchar_t* text, const EA::Point2DT<float>& offset, int a,
+                                 const void* b, int c);  // 0x835e30
 };
 struct ImageRef {
   void* mpObject;
-  void** AsPPType() { return &mpObject; }  // 0xa16f40
+  void** AsPPType();  // 0xa16f40
 };
 namespace SPUIHelpers {
 extern "C" bool __cdecl CreateImageFromResource2(const void* key, void** image, int a, int b, int c) throw(...);  // 0x806230
@@ -1064,64 +1062,17 @@ static inline void AssignLayout(cSPUILayout** field, cSPUILayout* nv) {
   }
 }
 }
-namespace SP {
-static void AddPackButton(cSPPaletteCategoryUI_s005c_4500* ui, void* container, PackInfo_s005c_4500* p) {
-  void* btn = 0;
-  {
-    cSPUILayout_s005c_4500 lay;
-    uint32_t key[3] = {p->layoutInstance, 0x510a95b, 0x40464100};
-    lay.Init(key, 0, 0x5b598fa);
-    void* w = ((cSPUILayout*)&lay)->FindWindowByID(0x5dffa47, 1);
-    if (w) {
-      vc0(w, 0);
-      btn = w;
-    }
-  }
-  if (vc0(btn, 0x10)) {
-    void* parent = (void*)vc0(btn, 0x10);
-    vc1(parent, 0xdc, (int)btn);
-  }
-  vc1(container, 0xd8, (int)btn);
-  void* a = btn ? (void*)vc1(btn, 0x0c, 0x8ed27e7a) : 0;
-  void* b = (void*)vc0(btn, 0xa8);
-  void* c = b ? (void*)vc1(b, 0x0c, 0x53eb526) : 0;
-  if (a && c) {
-    vc1(btn, 0x54, p->id);
-    vc1((void*)vc0(a, 0x10), 0x104, (int)ui + 4);
-    TipString str;
-    str.append(p->name.c_str());
-    cSPUITooltipWinProc_s005c_4500* tip = 0;
-    void* mem = AllocAligned(0x68, 4, "UI/Tooltip", (EA::Allocator::ICoreAllocator*)(GetDefaultAllocator_009512c0()));
-    if (mem) {
-      Vec2 off;
-      off.x = 0.0f;
-      off.y = g_TooltipOffsetY;
-      tip = new (mem) cSPUITooltipWinProc_s005c_4500(L"Tooltips", 0x3754e6c, str.mpBegin, &off, 1, g_TooltipFlag, 0);
-      if (tip) vc0(tip, 0);
-    }
-    vc1((void*)vc0(a, 0x10), 0x104, (int)tip);
-    if (*(int*)p->iconKey) {
-      ImageRef img;
-      img.mpObject = 0;
-      if (SPUIHelpers::CreateImageFromResource2(p->iconKey, img.AsPPType(), 0, -1, -1))
-        ((SPUIStdDrawable*)c)->SetImageIcon(0, (EA::UTFWin::Image*)img.mpObject);
-      if (img.mpObject) vc0(img.mpObject, 4);
-    }
-    if (*(int*)p->iconKey2) {
-      ImageRef img;
-      img.mpObject = 0;
-      if (SPUIHelpers::CreateImageFromResource2(p->iconKey2, img.AsPPType(), 0, -1, -1))
-        vc2((char*)c + 0xc, 0x14, 0, (int)img.mpObject);
-      if (img.mpObject) vc0(img.mpObject, 4);
-    }
-    vc0(btn, 0);
-    void* ref = btn;
-    ui->mPackButtons.push_back(&ref);
-    if (ref) vc0(ref, 4);
-    if (tip) vc0(tip, 4);
-  }
-  vc0(btn, 4);
+// UTFWin's aligned allocation as a placement form: `new (align, name, allocator) T(...)`.
+inline void* operator new(size_t size, unsigned int align, const char* name, void* allocator)
+{
+  return AllocAligned((unsigned int)size, align, name, (EA::Allocator::ICoreAllocator*)allocator);
 }
+namespace SP {
+// The category UI's window-procedure base sits at +4, after the message handler base.  The real class has both bases,
+// but its members from +0x70 on are laid out differently from retail, so this file's view keeps the offsets and this
+// pair only gives the compiler the base adjustment.
+struct PaletteUIHandlerBase { virtual void HandlerSlot0(); };
+struct PaletteUIWinProcView : PaletteUIHandlerBase, EA::UTFWin::IWinProc {};
 }
     void* operator new(unsigned int, char*, int, int, int, int); // 0x00f473a0
     void operator delete(void*); // 0x00f47380
@@ -2642,11 +2593,11 @@ void cSPPaletteCategoryUI_s005c_4500::PopulateExpansionPackPane(cSPPaletteCatego
   for (int i = 0; i < n; i++) {
     PackInfo_s005c_4500* p = packs->mpBegin[i];
     if (((SP::PaletteHolder*)this)->IsPackUnique(i) && p->id != 1 && ((SP::cSPPaletteCategory_s005c_0c00*)mData.mpObject)->CountPagesInCategory(p->id) > 0) {
-      any = !noPacks;
+      any = true;
       break;
     }
   }
-  if (!any) {
+  if (!any || noPacks) {
     if (mWinEPUIHolder) {
       if (mWinPalettePage) {
         Rect4 r = *(Rect4*)vc0(mWinPalettePage, 0x38);
@@ -2667,26 +2618,130 @@ void cSPPaletteCategoryUI_s005c_4500::PopulateExpansionPackPane(cSPPaletteCatego
   }
   vc2(mWinEPUIHolder, 0x7c, 1, 1);
   AssignLayout(&mExpansionPackLayout, new ("Editor", 0, 0, 0, 0) cSPUILayout());
-  EA::ResourceMan::Key layoutKey(0x9ec201c3, 0x510a95b, 0x40464100);
-  if (mExpansionPackLayout->Init(layoutKey, true, 0x5b598fa)) {
-    mExpansionPackLayout->SetParentWin(mWinEPUIHolder, 1, 0x5b598fa);
+  if (mExpansionPackLayout->Init(EA::ResourceMan::Key(0x9ec201c3, 0x510a95b, 0x40464100), true, 0x5b598fa)) {
+    mExpansionPackLayout->SetParentWin(mWinEPUIHolder, true, 0x5b598fa);
     void* w = ((cSPUILayout*)mExpansionPackLayout)->FindWindowByID(0x5d29758, 1);
     if (w) ::SetWindowAreaToParent_00806bf0(w);
   }
   void* container = ((cSPUILayout*)mExpansionPackLayout)->FindWindowByID(0x5d1ad4a, 1);
   if (!container) return;
-  bool filtered = reinterpret_cast<AppPropsHolder*&>(reinterpret_cast<cAppProperties*&>(::SP::sAppProperties))->mpProps->mFlag118 != 0;
-  for (int i = 0; i < n; i++) {
-    PackInfo_s005c_4500* p = packs->mpBegin[i];
-    if (filtered && !((SP::PaletteHolder*)this)->IsPackUnique(i)) continue;
-    if (((SP::cSPPaletteCategory_s005c_0c00*)mData.mpObject)->CountPagesInCategory(p->id) > 0) AddPackButton(this, container, p);
+  if (reinterpret_cast<AppPropsHolder*&>(reinterpret_cast<cAppProperties*&>(::SP::sAppProperties))->mpProps->mFlag118 != 0) {
+    for (int i = 0; i < n; i++) {
+      PackInfo_s005c_4500* p = packs->mpBegin[i];
+      if (((SP::PaletteHolder*)this)->IsPackUnique(i) && ((SP::cSPPaletteCategory_s005c_0c00*)mData.mpObject)->CountPagesInCategory(p->id) > 0)
+        {
+        EA::UTFWin::IWindow* btn = 0;
+        {
+          cSPUILayout lay;
+          lay.Init(EA::ResourceMan::Key(p->layoutInstance, 0x510a95b, 0x40464100), false, 0x5b598fa);
+          EA::UTFWin::IWindow* w = (EA::UTFWin::IWindow*)lay.FindWindowByID(0x5dffa47, 1);
+          if (w) {
+            vc0(w, 0);
+            btn = w;
+          }
+        }
+        if (btn->GetParent())
+          btn->GetParent()->ChildRemove(btn);
+        ((EA::UTFWin::IWindow*)container)->ChildAdd(btn);
+        void* a = btn ? (void*)vc1(btn, 0x0c, 0x8ed27e7a) : 0;
+        void* b = (void*)btn->GetFill();
+        void* c = b ? (void*)vc1(b, 0x0c, 0x53eb526) : 0;
+        if (a && c) {
+          btn->SetCommandId(p->id);
+          ((EA::UTFWin::IWindow*)vc0(a, 0x10))->AddProc((PaletteUIWinProcView*)this);
+          TipString str;
+          str.append(p->name.c_str());
+          cSPUITooltipWinProc_s005c_4500* tip = new (4, "UI/Tooltip", GetDefaultAllocator_009512c0())
+              cSPUITooltipWinProc_s005c_4500(L"Tooltips", 0x3754e6c, str.mpBegin, EA::Point2DT<float>(0.0f, g_TooltipOffsetY), 1, g_TooltipFlag, 0);
+          if (tip) vc0(tip, 0);
+          ((EA::UTFWin::IWindow*)vc0(a, 0x10))->AddProc((EA::UTFWin::IWinProc*)tip);
+          if (p->iconKey.mInstance != 0) {
+            ImageRef img;
+            img.mpObject = 0;
+            if (SPUIHelpers::CreateImageFromResource2(&p->iconKey, img.AsPPType(), 0, -1, -1))
+              ((SPUIStdDrawable*)c)->SetImageIcon(0, (EA::UTFWin::Image*)img.mpObject);
+            if (img.mpObject) vc0(img.mpObject, 4);
+          }
+          if (p->iconKey2.mInstance != 0) {
+            ImageRef img;
+            img.mpObject = 0;
+            if (SPUIHelpers::CreateImageFromResource2(&p->iconKey2, img.AsPPType(), 0, -1, -1))
+              vc2((char*)c + 0xc, 0x14, 0, (int)img.mpObject);
+            if (img.mpObject) vc0(img.mpObject, 4);
+          }
+          {
+          void* ref = a;
+          vc0(a, 0);
+          mPackButtons.push_back(&ref);
+          if (ref) vc0(ref, 4);
+          }
+          if (tip) vc0(tip, 4);
+        }
+        vc0(btn, 4);
+      }
+
+    }
+  } else {
+    for (int i = 0; i < n; i++) {
+      PackInfo_s005c_4500* p = packs->mpBegin[i];
+      if (((SP::cSPPaletteCategory_s005c_0c00*)mData.mpObject)->CountPagesInCategory(p->id) > 0)
+        {
+        EA::UTFWin::IWindow* btn = 0;
+        {
+          cSPUILayout lay;
+          lay.Init(EA::ResourceMan::Key(p->layoutInstance, 0x510a95b, 0x40464100), false, 0x5b598fa);
+          EA::UTFWin::IWindow* w = (EA::UTFWin::IWindow*)lay.FindWindowByID(0x5dffa47, 1);
+          if (w) {
+            vc0(w, 0);
+            btn = w;
+          }
+        }
+        if (btn && btn->GetParent())
+          btn->GetParent()->ChildRemove(btn);
+        ((EA::UTFWin::IWindow*)container)->ChildAdd(btn);
+        void* a = btn ? (void*)vc1(btn, 0x0c, 0x8ed27e7a) : 0;
+        void* b = (void*)btn->GetFill();
+        void* c = b ? (void*)vc1(b, 0x0c, 0x53eb526) : 0;
+        if (a && c) {
+          btn->SetCommandId(p->id);
+          ((EA::UTFWin::IWindow*)vc0(a, 0x10))->AddProc((PaletteUIWinProcView*)this);
+          TipString str;
+          str.append(p->name.c_str());
+          cSPUITooltipWinProc_s005c_4500* tip = new (4, "UI/Tooltip", GetDefaultAllocator_009512c0())
+              cSPUITooltipWinProc_s005c_4500(L"Tooltips", 0x3754e6c, str.mpBegin, EA::Point2DT<float>(0.0f, g_TooltipOffsetY), 1, g_TooltipFlag, 0);
+          if (tip) vc0(tip, 0);
+          ((EA::UTFWin::IWindow*)vc0(a, 0x10))->AddProc((EA::UTFWin::IWinProc*)tip);
+          if (p->iconKey.mInstance != 0) {
+            ImageRef img;
+            img.mpObject = 0;
+            if (SPUIHelpers::CreateImageFromResource2(&p->iconKey, &img.mpObject, 0, -1, -1))
+              ((SPUIStdDrawable*)c)->SetImageIcon(0, (EA::UTFWin::Image*)img.mpObject);
+            if (img.mpObject) vc0(img.mpObject, 4);
+          }
+          if (p->iconKey2.mInstance != 0) {
+            ImageRef img;
+            img.mpObject = 0;
+            if (SPUIHelpers::CreateImageFromResource2(&p->iconKey2, &img.mpObject, 0, -1, -1))
+              vc2((char*)c + 0xc, 0x14, 0, (int)img.mpObject);
+            if (img.mpObject) vc0(img.mpObject, 4);
+          }
+          void* ref = a;
+          vc0(a, 0);
+          mPackButtons.push_back(&ref);
+          if (ref) vc0(ref, 4);
+          if (tip) vc0(tip, 4);
+        }
+        vc0(btn, 4);
+      }
+
+    }
   }
   SetButtonPositions();
   if (n <= mExpansionPacksPerPage) return;
-  void* w1 = ((cSPUILayout*)mExpansionPackLayout)->FindWindowByID(0x5d1ad44, 1);
-  void* w2 = ((cSPUILayout*)mExpansionPackLayout)->FindWindowByID(0x5d1ad3f, 1);
-  if (w1) vc1(w1, 0x104, (int)this + 4);
-  if (w2) vc1(w2, 0x104, (int)this + 4);
+  EA::UTFWin::IWindow* w1 = (EA::UTFWin::IWindow*)((cSPUILayout*)mExpansionPackLayout)->FindWindowByID(0x5d1ad44, 1);
+  EA::UTFWin::IWindow* w2 = (EA::UTFWin::IWindow*)((cSPUILayout*)mExpansionPackLayout)->FindWindowByID(0x5d1ad3f, 1);
+  if (w1) w1->AddProc(((PaletteUIWinProcView*)this));
+  if (w2) w2->AddProc(((PaletteUIWinProcView*)this));
 }
 }  // namespace SP
 
