@@ -36,10 +36,13 @@ __forceinline float Clamp(float value, float minValue, float maxValue)
 // eastl::max (reference form)
 template <typename T> inline const T& Max(const T& a, const T& b) { return (a < b) ? b : a; }
 
+inline double Square(float v) { return (double)v * v; }
+
 struct Vector2 {
 	float x, y;
 	Vector2() {}
 	Vector2(float ax, float ay) : x(ax), y(ay) {}
+	float Length() const { return (float)sqrt(Square(x) + Square(y)); }
 };
 
 struct Vector3 {
@@ -67,6 +70,7 @@ struct SpVector {
 	T* mpBegin;
 	T* mpEnd;
 	T* mpCapacity;
+	uint32_t mAllocator[2];
 	SpVector() : mpBegin(0), mpEnd(0), mpCapacity(0) {}
 	~SpVector()
 	{
@@ -85,7 +89,12 @@ struct FixedVector5 {
 	uint32_t mPad[2];
 	int mHeader;
 	uint32_t mBuffer[5];
-	FixedVector5() : mpBegin(mBuffer), mpEnd(mBuffer), mpCapacity(mBuffer + 5), mHeader(0) {}
+	FixedVector5()
+	{
+		mHeader = 0;
+		mpEnd = mpBegin = mBuffer;
+		mpCapacity = mBuffer + 5;
+	}
 	~FixedVector5()
 	{
 		if (mpBegin && ((int*)mpBegin)[-1])
@@ -222,7 +231,7 @@ class cRelationshipManager { public:
 cRelationshipManager* RelationshipManager();     // 0x00B3D2C0
 
 class cTerraformingManager { public:
-	void SetGenesisPosition(cPlanet* planet, Vector2 pos, int flag);                          // 0x00BBCF00
+	void SetGenesisPosition(cPlanet* planet, float u, float v, int flag);                          // 0x00BBCF00
 	int GetTerraformLevel(cPlanetData* data);                                                 // 0x00BBC670
 	ResourceKey GetPlantSpecies(int level, uint32_t plantType, cPlanetData* data);           // 0x00BBC870
 	ResourceKey GetAnimalSpecies(int level, int index, cPlanetData* data);                   // 0x00BBC950
@@ -273,7 +282,7 @@ public:
 	float mGenesisTimeT2;                        // +0x194
 	float mGenesisTimeT3;                        // +0x198
 	SpVector<cCubeSimIt> mGenesisCells;          // +0x19c
-	uint32_t mPad1a8[0x18 / 4];                  // +0x1a8
+	uint32_t mPad1b0[0x10 / 4];                  // +0x1b0
 	SimFBTree mFeedbackEvents;                   // +0x1c0 feedback-event map
 
 	void UpdateGenesisDevice(uint64_t deltaTime);
@@ -293,9 +302,7 @@ void cSPSimPlanetHighLOD::UpdateGenesisDevice(uint64_t deltaTime)
 	const float v = data->mGenesisV;
 	Vector2 dir(0.5f - u, 0.5f - v);
 	float speed = 0.015f;
-	const double dx = dir.x;
-	const double dy = dir.y;
-	const float dist = (float)sqrt(dx * dx + dy * dy);
+	const float dist = dir.Length();
 	if (mGenesisTScore < 3)
 	{
 		const float remaining = dist - GetTerraformRadius(mGenesisTScore + 1);
@@ -312,16 +319,16 @@ void cSPSimPlanetHighLOD::UpdateGenesisDevice(uint64_t deltaTime)
 	}
 
 	cTerraformingManager* tm = TerraformingManager();
-	tm->SetGenesisPosition(planet, Vector2(dir.x + u, dir.y + v), 0);
+	tm->SetGenesisPosition(planet, dir.x + u, dir.y + v, 0);
 	const int level = tm->GetTerraformLevel(data);
 
+	bool seed = level > mGenesisTScore;
 	uint32_t plantTypes[3];
 	plantTypes[0] = 0x6d60a1cc;
 	plantTypes[1] = 0x029c388a;
 	plantTypes[2] = 0x3a8be428;
 
-	bool seed;
-	if (level > mGenesisTScore)
+	if (seed)
 	{
 		while (mGenesisTScore < level)
 		{
@@ -340,7 +347,6 @@ void cSPSimPlanetHighLOD::UpdateGenesisDevice(uint64_t deltaTime)
 			}
 		}
 		lowLOD->mSeeder.Seed(&mGenesisDevicePos, &mGenesisCells, 1);
-		seed = true;
 	}
 	else
 	{
@@ -363,7 +369,7 @@ void cSPSimPlanetHighLOD::UpdateGenesisDevice(uint64_t deltaTime)
 					ResourceKey pick = kNullKey;
 					for (int i = 0; i < 3; ++i)
 					{
-						ResourceKey species = candidates[i];
+						ResourceKey species = candidates.mpBegin[i];
 						if (!planet->HasPlantSpecies(species))
 						{
 							pick = species;
@@ -378,19 +384,8 @@ void cSPSimPlanetHighLOD::UpdateGenesisDevice(uint64_t deltaTime)
 			for (int k = 0; k < 3; ++k)
 			{
 				const bool top = (k == 2);
-				ResourceKey topKey, key;
-				const ResourceKey* current;
-				if (top)
-				{
-					topKey = tm->GetTopAnimalSpecies(stage, data);
-					current = &topKey;
-				}
-				else
-				{
-					key = tm->GetAnimalSpecies(stage, k, data);
-					current = &key;
-				}
-				if (*current == kNullKey)
+				const ResourceKey current = top ? tm->GetTopAnimalSpecies(stage, data) : tm->GetAnimalSpecies(stage, k, data);
+				if (current == kNullKey)
 				{
 					ResourceKey pick = kNullKey;
 					if (NounManager()->GetCurrentTerrainSphere())
@@ -435,9 +430,10 @@ void cSPSimPlanetHighLOD::UpdateGenesisDevice(uint64_t deltaTime)
 			const float end = kGenesisStageDuration * 2.0f + mGenesisTimeT2;
 			const float e = Max(kGenesisMinEndTime, end);
 			const float f1 = Clamp((time - mGenesisTimeT1) / (e - mGenesisTimeT1), 0.0f, 1.0f);
-			numLevel1 = RoundToInt(f1 * (float)numCells);
+			const float cells = (float)numCells;
+			numLevel1 = RoundToInt(f1 * cells);
 			const float f2 = Clamp(((time - mGenesisTimeT2) * 0.5f) / (e - mGenesisTimeT2), 0.0f, 0.5f);
-			numLevel2 = RoundToInt(f2 * (float)numCells);
+			numLevel2 = RoundToInt(f2 * cells);
 			numLevel3 = 0;
 			break;
 		}
@@ -445,8 +441,8 @@ void cSPSimPlanetHighLOD::UpdateGenesisDevice(uint64_t deltaTime)
 		{
 			const float end = mGenesisTimeT3 + kGenesisStageDuration;
 			const float e = Max(kGenesisMinEndTime, end);
-			const float cells = (float)numCells;
 			const float f1 = Clamp((time - mGenesisTimeT1) / (e - mGenesisTimeT1), 0.0f, 1.0f);
+			const float cells = (float)numCells;
 			numLevel1 = RoundToInt(f1 * cells);
 			const float f2 = Clamp(((time - mGenesisTimeT2) * 0.67f) / (e - mGenesisTimeT2), 0.0f, 0.67f);
 			numLevel2 = RoundToInt(f2 * cells);
@@ -482,11 +478,7 @@ void cSPSimPlanetHighLOD::UpdateGenesisDevice(uint64_t deltaTime)
 			{
 				if (j < 2 && j == i % 2)
 					continue;
-				ResourceKey species;
-				if (j == 2)
-					species = tm->GetTopAnimalSpecies(stage, data);
-				else
-					species = tm->GetAnimalSpecies(stage, j, data);
+				const ResourceKey species = (j == 2) ? tm->GetTopAnimalSpecies(stage, data) : tm->GetAnimalSpecies(stage, j, data);
 				if (species != kNullKey)
 					lowLOD->SetAnimalDensity(cell.mCellIndex, &species, 1, 0);
 			}
