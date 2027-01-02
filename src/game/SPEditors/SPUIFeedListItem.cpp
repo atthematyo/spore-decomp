@@ -1688,8 +1688,8 @@ void FeedItem::FUN_00668550(unsigned dt)
         *(bool*)(self + 0x86) = false;
     }
     float f = (float)dt;
-    float rectK = SseClamp(f * 0.012f, 0.0f, 1.0f);
-    float colorK = SseClamp(f * 0.0065f, 0.0f, 1.0f);
+    float rectK = SseClamp01(f * 0.012f);
+    float colorK = SseClamp01(f * 0.0065f);
     float step = f * 0.001f;
 
     if (*(float*)(self + 0x8c) > 0.0f) {
@@ -1697,7 +1697,7 @@ void FeedItem::FUN_00668550(unsigned dt)
         *(float*)(self + 0x8c) = v;
         if (v <= 0.0f) {
             *(float*)(self + 0x8c) = 0.0f;
-            *(bool*)(self + 0x85) = false;
+            *(bool*)(self + 0x84) = false;
         }
     }
     if (*(float*)(self + 0x88) > 0.0f) {
@@ -1705,13 +1705,13 @@ void FeedItem::FUN_00668550(unsigned dt)
         *(float*)(self + 0x88) = v;
         if (v <= 0.0f) {
             *(float*)(self + 0x88) = 0.0f;
-            *(bool*)(self + 0x84) = false;
+            *(bool*)(self + 0x85) = false;
         }
     }
 
-    if (AreaWin_s0066_8550* win = *(AreaWin_s0066_8550**)(self + 0xa0)) {
+    if (*(AreaWin_s0066_8550**)(self + 0xa0)) {
         Vec4_s0066_8550 cur;
-        ComputeWindowArea((WindowAreaVec4 *)&cur, (UIWindowInterface *)win);
+        ComputeWindowArea((WindowAreaVec4 *)&cur, *(UIWindowInterface **)(self + 0xa0));
         Vec4_s0066_8550& target = *(Vec4_s0066_8550*)(self + 0x68);
         if (cur.x != target.x || cur.y != target.y || cur.z != target.z || cur.w != target.w) {
             cur.w = (target.w - cur.w) * rectK + cur.w;
@@ -1725,7 +1725,7 @@ void FeedItem::FUN_00668550(unsigned dt)
                 cur.z = target.z;
                 cur.w = target.w;
             }
-            win->SetArea(&cur);
+            (*(AreaWin_s0066_8550**)(self + 0xa0))->SetArea(&cur);
         }
     }
 
@@ -1751,7 +1751,7 @@ void FeedItem::FUN_00668550(unsigned dt)
 
     if (ImageWin_s0066_8550* img = *(ImageWin_s0066_8550**)(self + 0xac)) {
         img->SetColor(ColorRGBAToU32((Vec4_s0066_8550*)(self + 0xe4)));
-        if (!*(bool*)(self + 0x84) && *(bool*)(self + 0x141) && *(bool*)(self + 0x142) &&
+        if (!*(bool*)(self + 0x85) && *(bool*)(self + 0x141) && *(bool*)(self + 0x142) &&
             SP::AssetBrowser() && ((cAssetBrowser*)SP::AssetBrowser())->mpProps) {
             Vec4_s0066_8550 pulse;
             Vec4_s0066_8550 white(1.0f, 1.0f, 1.0f, 0.0f);
