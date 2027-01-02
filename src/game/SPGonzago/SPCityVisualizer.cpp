@@ -8973,6 +8973,7 @@ void* VecHeader::Insert16(Elem16_s00d5_9b00* pos, const Elem16_s00d5_9b00* pValu
 // Vector helpers of the follow behaviour (d5a260 helpers)
 static inline cSPVector3 VecScale(cSPVector3 v, float s) { return cSPVector3(v.x * s, v.y * s, v.z * s); }
 static inline cSPVector3 VecScale(float s, const Vector3& v) { return cSPVector3(s * v.x, s * v.y, s * v.z); }
+static inline cSPVector3 VecSub(const Vector3& a, const Vector3& b) { return cSPVector3(a.x - b.x, a.y - b.y, a.z - b.z); }
 static inline float VecDot(const Vector3& a, const Vector3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 static inline cSPVector3 VecAdd(const Vector3& a, const Vector3& b) { return cSPVector3(a.x + b.x, a.y + b.y, a.z + b.z); }
 static inline float VecDistance(const Vector3& a, const Vector3& b)
@@ -9053,18 +9054,16 @@ void cFollowBehavior::Update(cSteerCtx* ctx)
     }
 
     if (req->mType != 0 && dist < (speed / turn) * 2.0f) {
-        float dx = req->mDst.x - pos.x, dy = req->mDst.y - pos.y, dz = req->mDst.z - pos.z;
-        float inv = 1.0f / (float)sqrt(dx * dx + dy * dy + dz * dz + 1e-08f);
-        float dot = (inv * dx) * fwd.x + fwd.y * (dy * inv) + fwd.z * (dz * inv);
+        cSPVector3 to(VecSub(req->mDst, pos));
+        float inv = 1.0f / (float)sqrt(to.x * to.x + to.y * to.y + to.z * to.z + 1e-08f);
+        float dot = VecDot(fwd, VecScale(inv, to));
         if (dot < 0.5f) {
             float cap = (dist * turn) * 0.5f;
             speed = MinRef(speed, cap);
         }
     }
 
-    Vector3 target;
-    VecSet(target, VecAdd(pos, dir));
-    float moved = Approach(ctx->obj, &target, ctx->dt, speed, turn);
+    float moved = Approach(ctx->obj, &(const Vector3&)VecAdd(pos, dir), ctx->dt, speed, turn);
     cCreature* creature = mpCreature;
     if (moved > 0.0f) {
         creature->mAnimMode = 5;
