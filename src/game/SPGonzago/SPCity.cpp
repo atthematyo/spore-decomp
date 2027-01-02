@@ -19666,10 +19666,7 @@ extern "C" void FUN_00be45b0(SP::cCivilization* civFilter, int ownerFilter) thro
     ISubsystemRef_s00be45b0* obj = first0[i].mpObject;
     if (g_pCitySimulator_0167a690 == 0) {
       void* p = operator new[](0x40, "Simulator/SimSingleton", 0, 0, 0, 0);
-      if (p == 0)
-        g_pCitySimulator_0167a690 = 0;
-      else
-        g_pCitySimulator_0167a690 = (int*)((int* (__thiscall*)(void*))FUN_00ae6a70)(p);
+      g_pCitySimulator_0167a690 = p ? (int*)((int* (__thiscall*)(void*))FUN_00ae6a70)(p) : 0;
     }
     ((Ns00ae6240::cCitySimulator*)g_pCitySimulator_0167a690)->AddSubsystem((Ns00ae6240::IQuery04*)obj);
   }
