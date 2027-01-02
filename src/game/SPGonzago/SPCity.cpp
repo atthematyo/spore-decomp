@@ -19604,7 +19604,7 @@ struct SubsystemRefs_s00be45b0 {
   {
     SubsystemRef_s00be45b0 ref;
     ref.mpObject = object;
-    if (ref.mpObject) ref.mpObject->AddRef();
+    if (object) object->AddRef();
     if (mpEnd < mpCapacity) {
       SubsystemRef_s00be45b0* slot = mpEnd++;
       if (slot) {
@@ -19623,7 +19623,7 @@ struct SubsystemRefs_s00be45b0 {
 // @ 0x00be45b0
 extern "C" void FUN_00be45b0(SP::cCivilization* civFilter, int ownerFilter) throw(...)
 {
-  Buildings_s00be45b0& list = (Buildings_s00be45b0&)SP::NounManager()->GetGameDataVector(
+  Buildings_s00be45b0& list = (Buildings_s00be45b0&)NounsOf(SP::NounManager())->GetGameDataVector(
       (tMakeDataVector)&CreateBuildingVector, (tDataVectorFn)&ClearBuildingVector,
       (tDataVectorAddFn)&FUN_00be2e60, (tNounFilterFn)&FUN_00b1e500, 0x24270c5)->mObjects;
   SubsystemRefs_s00be45b0 vec;
