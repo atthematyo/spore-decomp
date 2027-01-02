@@ -19595,17 +19595,17 @@ extern "C" void FUN_00be45b0(SP::cCivilization* civFilter, int ownerFilter) thro
     int* elem = list[i];
     if (ownerFilter != 0) {
       int* p5 = *(int**)((char*)elem + 0x5d8);
-      if (p5) {
-        int* q = (int*)((int (__thiscall*)(void*, int))VFn(p5, 0xb8))(p5, 0x17f243b);
-        if (q) {
-          int* a = (int*)((int (__thiscall*)(void*, int))VFn(q, 0xc))(q, 0xe9cb8ba);
-          int* d = (int*)((int (__thiscall*)(void*, int))VFn(q, 0xc))(q, 0x436f315);
-          if ((a && ((int (__thiscall*)(void*))VFn(a, 0x84))(a) == ownerFilter) ||
-              (d && (int)((cCreatureLike_s00bc_e5c0*)d)->GetCommunity() == ownerFilter)) {
-            Be4kVecPush(&vec, (char*)elem + 0x504);
-          }
-        }
-      }
+      if (!p5)
+        continue;
+      int* q = (int*)((int (__thiscall*)(void*, int))VFn(p5, 0xb8))(p5, 0x17f243b);
+      if (!q)
+        continue;
+      int* a = (int*)((int (__thiscall*)(void*, int))VFn(q, 0xc))(q, 0xe9cb8ba);
+      int* d = (int*)((int (__thiscall*)(void*, int))VFn(q, 0xc))(q, 0x436f315);
+      if (!(a && ((int (__thiscall*)(void*))VFn(a, 0x84))(a) == ownerFilter) &&
+          !(d && (int)((cCreatureLike_s00bc_e5c0*)d)->GetCommunity() == ownerFilter))
+        continue;
+      Be4kVecPush(&vec, (char*)elem + 0x504);
     } else {
       int* p = *(int**)(*(int*)((char*)elem + 0x518) + 0x114);
       if (p) {
