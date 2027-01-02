@@ -5702,7 +5702,7 @@ void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
                     float along = rel.z * axis.z + rel.y * axis.y + rel.x * axis.x;
                     cSPVector3 perp = rel - axis * along;
                     float radius = targetSpatial->GetFootprintRadius() * boxScale;
-                    if (radius * radius >= SquaredLength(perp)) {
+                    if (SquaredLength(perp) <= radius * radius) {
                         attack->mState = 2;
                         if (attack->mpTrailEffect)
                             attack->mpTrailEffect->Stop(0);
@@ -5719,7 +5719,8 @@ void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
                             attack->mpHitEffect.mpObject->Start(0);
                         }
                         if (creature && !creature->IsDead()) {
-                            cSPVector3 impulse = dir * ability->mDamage * 1000000.0f;
+                            float damage = ability->mDamage;
+                            cSPVector3 impulse(dir.x * damage * 1000000.0f, dir.y * damage * 1000000.0f, dir.z * damage * 1000000.0f);
                             creature->mpAnimatedCreature->mpInstanceData->HitBody(0, &impulse, 0, 0, 1.5f);
                         }
                         OnRangedAttackHit(target, attack->mAttackIndex, &newPos);
@@ -5736,7 +5737,14 @@ void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
             }
             break;
         case 2:
-            bRemove = !attack->mpHitEffect.mpObject || !attack->mpHitEffect.mpObject->IsRunning();
+            {
+                bool finished = true;
+                if (attack->mpHitEffect.mpObject)
+                    finished = !attack->mpHitEffect.mpObject->IsRunning();
+                if (!finished)
+                    continue;
+            }
+            bRemove = true;
             break;
         default:
             continue;
