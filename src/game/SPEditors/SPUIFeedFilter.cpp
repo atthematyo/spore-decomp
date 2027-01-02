@@ -15,6 +15,7 @@ extern const float kFMConstraintTolerance = 1e-5f;
 #include <intrin.h>
 #include "cSPUILayout.h"
 #include "SP/cSPUIFeedFilter.h"
+#include "EA/Point2DT.h"
 #include "SP/cSPEditorVerbIconTray.h"
 #include "EA/Messaging/IHandler.h"
 #include "EA/Messaging/Server.h"
@@ -803,7 +804,7 @@ struct FeedList {
     // external callees (ecx = this)
     void  CreateFilterButtons(int param, int a, int b, int* out);  // 0x00661d10
 };
-struct CFVec2 { float x, y; };
+typedef EA::Point2DT<float> CFVec2;   // copied member by member into the argument area
 struct CFKey { uint32_t a, b, c; };
 struct CFWin {                                   // UTFWin window (slots by index)
 virtual void v0();
@@ -915,7 +916,6 @@ struct CFHash {
     void** find(void* out, const CFKey* key);       // 0x00833840
     __forceinline CFLayoutRef* Index(const CFKey* k) { return (CFLayoutRef*)((TexTable*)this)->Index((const Key*)k); }   // 0x00660c10
 };
-bool      __cdecl CF_GetPropVec2(CFPlist* pl, uint32_t id, float* a, float* b);     // 0x006a0ae0
 bool      __cdecl CF_GetPropArray(CFPlist* pl, uint32_t id, int* count, CFKey** arr);    // 0x006a0ae0
 extern "C" void      __cdecl GetPropertyAsKey_006a1250(CFPlist* pl, uint32_t id, CFKey* out) throw(...);        // 0x006a1250
 extern "C" bool      __cdecl GetPropertyAsText(CFPlist* pl, uint32_t id, CFString* out) throw(...);    // 0x006a1360
@@ -2113,23 +2113,26 @@ bool cSPUIFeedFilter::MatchRecursive(unsigned key, int* pCount)
 // @ 0x00661d10
 void FeedList::CreateFilterButtons(int key, int flag, int depth, int* counter)
 {
-    if (!((cSPUIFeedFilter*)this)->HasAnyAsset(key)) return;
-    if (!m70) return;
+    const int filter = key;
+    if (!((cSPUIFeedFilter*)this)->HasAnyAsset(filter)) return;
+    CFWin* parent = (CFWin*)m70;
+    if (!parent) return;
     CFVec2 pos;
-    float c0 = (float)*counter;
-    pos.x = c0 * m98 + m90;
+    pos.x = (float)*counter * m98 + m90;
     pos.y = m94;
     if ((char)flag == 0) {
         float add = 0.0f;
-        if (SP::AssetBrowser() && *(void**)((char*)SP::AssetBrowser() + 0x18))
-            add = SP::GetPropertyFloat((SP::cPropertyList const*)(*(void**)((char*)SP::AssetBrowser() + 0x18)), 0x5b9cdcf4, 0.0f);
-        pos.x += add;
+        if (SP::AssetBrowser() && *(void**)((char*)SP::AssetBrowser() + 0x18)) {
+            SP::cPropertyList const* browserProps = (SP::cPropertyList const*)(*(void**)((char*)SP::AssetBrowser() + 0x18));
+            add = SP::GetPropertyFloat(browserProps, 0x5b9cdcf4, 0.0f);
+        }
+        pos.x = add + pos.x;
     }
     md8 = depth;
     CFPlist* props = 0;
     CFPropMgr* pm = (CFPropMgr*)SP::PropertyManager();
     if (props) { CFPlist* t = props; props = 0; t->Release(); }
-    pm->GetPropertyList(key, 0xcc489c6f, &props);
+    pm->GetPropertyList(filter, 0xcc489c6f, &props);
     if (props) {
         CFValue* node;
         char fallback = 0;
@@ -2138,10 +2141,11 @@ void FeedList::CreateFilterButtons(int key, int flag, int depth, int* counter)
         void* endNode = (char*)this + 0xa0;
         if (*map->find(found, &key) == endNode) {
             node = ((CFValue*)((MapRoot34*)map)->FUN_006612b0(&key));
-            float o2c = 0, o30 = 0;
+            int imageCount = 0;
+            CFKey* images = 0;
             CFWin* btn;
-            if (CF_GetPropVec2(props, 0x7435a2d1, &o30, &o2c)) {
-                btn = SPUIHelpers_SetButtonImages(*(uint32_t*)&o2c, 3, key, pos, (CFWin*)m70);
+            if (CF_GetPropArray(props, 0x7435a2d1, &imageCount, &images)) {
+                btn = SPUIHelpers_SetButtonImages((uint32_t)images, 3, key, pos, (CFWin*)m70);
             } else {
                 CFKey k = {0, 0, 0};
                 GetPropertyAsKey_006a1250(props, 0x86ad309, &k);
