@@ -1991,6 +1991,7 @@ struct RectF {
 };
 struct ColorRGB_s00ee_9840 {
     float r, g, b;
+    ColorRGB_s00ee_9840() {}
     ColorRGB_s00ee_9840(float a, float b_, float c) : r(a), g(b_), b(c) {}
     ColorRGB_s00ee_9840(const ColorRGB_s00ee_9840& o) : r(o.r), g(o.g), b(o.b) {}
 };
@@ -8724,92 +8725,92 @@ void View::ShutdownView()
     }
 }
 
+// The entry as View reaches it through its vtable.
+struct EntryCalls_eeaf00 {
+    virtual int  AddRef();                                                     // 0x00
+    virtual int  Release();                                                    // 0x04
+    virtual void V08(); virtual void V0c(); virtual void V10(); virtual void V14(); virtual void V18();
+    virtual void Setup(EA::UTFWin::IWindow* assetView, float pos, ColorRGB_s00ee_9840 color, View* owner);   // 0x1c
+    virtual void V20(); virtual void V24();
+    virtual void Show(int visible);                                            // 0x28
+};
+typedef EA::AutoRefCount<EntryCalls_eeaf00> EntryRef_eeaf00;
+// The entries as the vector of counted references they are; push_back as eastl writes it, the insert is out of line (0x00aea5d0).
+struct EntryRefs_eeaf00 : eastl::vector<EntryRef_eeaf00> {
+    void push_back(const EntryRef_eeaf00& value)
+    {
+        if (mpEnd < mpCapacity)
+            ::new(mpEnd++) EntryRef_eeaf00(value);
+        else
+            DoInsertValue(mpEnd, value);
+    }
+};
+static inline EntryRefs_eeaf00& EntryRefsOf_eeaf00(View* view) { return *(EntryRefs_eeaf00*)&view->mEntriesBegin; }
+typedef ColorRGB_s00ee_9840 (__cdecl* ColorFromU32_eeaf00)(uint32_t);
+static inline float PosOf_eeaf00(const Entry* e) { return e->mPos; }
+static inline ColorRGB_s00ee_9840 ColorOf_eeaf00(const Entry* e) { return e->mColor; }
+static inline void Lerp_eeaf00(ColorRGB_s00ee_9840& out, ColorRGB_s00ee_9840 a, ColorRGB_s00ee_9840 b, float t)
+{
+    out.r = (b.r - a.r) * t + a.r;
+    out.g = (b.g - a.g) * t + a.g;
+    out.b = (b.b - a.b) * t + a.b;
+}
+static inline Entry* AsEntry_eeaf00(EntryCalls_eeaf00* p) { return (Entry*)p; }
+
 // @ 0x00eeaf00
 __declspec(noinline) void View::Rebuild(uint8_t notify)
 {
     bool added = false;
-    Entry** begin = this->mEntriesBegin;
-    Entry** end = this->mEntriesEnd;
-    int nbytes = (int)end - (int)begin;
-    float x = 0.0f;
-    float colR, colG, colB;
+    float x;
+    ColorRGB_s00ee_9840 color;
 
-    if ((nbytes & 0xfffffffc) == 0) {
-        colR = kDefR; colG = kDefG; colB = kDefB;
-    } else if ((nbytes & 0xfffffffc) == 4) {
-        Entry* e = begin[0];
-        x = (e->mPos < kHalf) ? kOne : kZero;
+    if (EntryRefsOf_eeaf00(this).size() == 0) {
+        x = 0.0f;
+        color = ColorRGB_s00ee_9840(kDefR, kDefG, kDefB);
+    } else if (EntryRefsOf_eeaf00(this).size() == 1) {
+        Entry* const e = AsEntry_eeaf00(EntryRefsOf_eeaf00(this)[0]);
+        x = (kHalf > PosOf_eeaf00(e)) ? kOne : 0.0f;
         if (notify) {
-            colR = e->mColor.r; colG = e->mColor.g; colB = e->mColor.b;
+            color = ColorOf_eeaf00(e);
+            added = true;
         } else {
-            uint32_t c = 0xffebd870;
-            float* v = (float *)(ColorToVector3((cSPVector3 *)&colR, c));
-            colR = v[0]; colG = v[1]; colB = v[2];
+            color = ((ColorFromU32_eeaf00)ColorToVector3)(0xffebd870);
         }
-        added = true;
     } else {
         float best = 0.0f;
         int bestIdx = 0;
-        int cnt = (((int)this->mEntriesEnd - (int)begin) >> 2);
-        for (int i = 0; i <= cnt; ++i) {
-            float hi = (i < cnt) ? begin[i]->mPos : kOne;
-            float lo = (i > 0) ? begin[i - 1]->mPos : 0.0f;
-            float d = hi - lo;
+        for (int i = 0; i < (int)EntryRefsOf_eeaf00(this).size() + 1; ++i) {
+            const float hi = (i < (int)EntryRefsOf_eeaf00(this).size()) ? AsEntry_eeaf00(EntryRefsOf_eeaf00(this)[i])->mPos : kOne;
+            const float lo = (i > 0) ? AsEntry_eeaf00(EntryRefsOf_eeaf00(this)[i - 1])->mPos : 0.0f;
+            const float d = hi - lo;
             if (d > best) { best = d; bestIdx = i; }
         }
         if (bestIdx == 0) {
-            Entry* e = begin[1];
-            colR = e->mColor.r; colG = e->mColor.g; colB = e->mColor.b;
-        } else if (bestIdx == cnt) {
-            Entry* e = begin[cnt - 1];
+            x = 0.0f;
+            color = ColorOf_eeaf00(AsEntry_eeaf00(EntryRefsOf_eeaf00(this)[1]));
+        } else if (bestIdx == (int)EntryRefsOf_eeaf00(this).size()) {
             x = kOne;
-            colR = e->mColor.r; colG = e->mColor.g; colB = e->mColor.b;
+            color = ColorOf_eeaf00(AsEntry_eeaf00(EntryRefsOf_eeaf00(this)[bestIdx - 1]));
         } else {
-            Entry* lo = begin[bestIdx - 1];
-            Entry* hi = begin[bestIdx];
-            x = best * kHalf + lo->mPos;
-            colR = (hi->mColor.r - lo->mColor.r) * kHalf + lo->mColor.r;
-            colG = (hi->mColor.g - lo->mColor.g) * kHalf + lo->mColor.g;
-            colB = (hi->mColor.b - lo->mColor.b) * kHalf + lo->mColor.b;
+            x = best * kHalf + AsEntry_eeaf00(EntryRefsOf_eeaf00(this)[bestIdx - 1])->mPos;
+            Lerp_eeaf00(color, AsEntry_eeaf00(EntryRefsOf_eeaf00(this)[bestIdx - 1])->mColor, AsEntry_eeaf00(EntryRefsOf_eeaf00(this)[bestIdx])->mColor, kHalf);
         }
         added = true;
     }
 
-    if (x < kZero || x > kOne) return;
-
-    Entry* pEntry = 0;
-    void* p = operator new[](0x54, (const char*)0x13f6b3c, 0, 0, 0, 0);
-    if (p != 0) {
-        pEntry = (Entry*)p;
-        pEntry->Ctor();
-    }
-
-    ((void (__thiscall *)(Entry*, void*, float, float, float, float, View*))((*(void***)pEntry)[0x1c / 4]))
-        (pEntry, this->mAssetView, x, colR, colG, colB, this);
-    ((void (__thiscall *)(Entry*, int))((*(void***)pEntry)[0x28 / 4]))(pEntry, 1);
-    Entry* tmp = pEntry;
-    ((void (__thiscall *)(Entry*))((*(void***)pEntry)[0]))(pEntry);
-
-    if (this->mEntriesEnd < this->mEntriesCap) {
-        Entry** slot = this->mEntriesEnd;
-        this->mEntriesEnd = slot + 1;
-        if (slot != 0) {
-            *slot = pEntry;
-            ((void (__thiscall *)(Entry*))((*(void***)pEntry)[0]))(pEntry);
+    if (x >= kZero && x <= kOne) {
+        void* const p = operator new[](0x54, (const char*)0x13f6b3c, 0, 0, 0, 0);
+        Entry* const pEntry = p ? ((Entry*)p)->Ctor_00ee9be0() : 0;
+        EntryCalls_eeaf00* const entry = (EntryCalls_eeaf00*)pEntry;
+        entry->Setup(this->mAssetView, x, color, this);
+        entry->Show(1);
+        EntryRefsOf_eeaf00(this).push_back(EntryRef_eeaf00(entry));
+        if (added)
+            pEntry->NotifyChanged();
+        if (notify) {
+            void* ms = SP::MessageServer();
+            ((void (__thiscall *)(void*, uint32_t, void*, void*))(((void**)*(void***)ms)[0x14 / 4]))(ms, 0xd69290d7, 0, 0);
         }
-    } else {
-        ((void (__thiscall *)(void*, void*, void**))FUN_00aea5d0)
-            (&this->mEntriesBegin, this->mEntriesEnd, (void**)&tmp);
-        pEntry = tmp;
-    }
-    ((void (__thiscall *)(Entry*))((*(void***)pEntry)[4 / 4]))(pEntry);
-
-    if (added) {
-        pEntry->NotifyChanged();
-    }
-    if (notify) {
-        void* ms = SP::MessageServer();
-        ((void (__thiscall *)(void*, uint32_t, void*, void*))(((void**)*(void***)ms)[0x14 / 4]))(ms, 0xd69290d7, 0, 0);
     }
 }
 
