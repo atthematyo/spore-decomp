@@ -997,7 +997,7 @@ struct cPlayerInventory {
 namespace SP { cSPQuaternion QuaternionFromDirections(rw::math::fpu::Vector3Template<float, 0> const&, rw::math::fpu::Vector3Template<float, 0> const&); }   // 0x00698180
 class cCityTerritoryView {
 public:
-    u32 pad00[3];
+    u32 pad00[2];
     cSpatialObjectView_s00e8_7cf0* mpObject;       // +0x0c
     u32 pad10[(0x34 - 0x10) / 4];
     int mPlacementState;                // +0x34
@@ -1791,12 +1791,30 @@ cCityTerritoryViewRetail* __stdcall MakeCityTerritoryView(void* owner)
     return p;
 }
 
+static inline Vector3 RingRotate(const cSPQuaternion& q, Vector3 v)
+{
+    const float xx = q.x * q.x;
+    const float yx = q.y * q.x;
+    const float zz = q.z * q.z;
+    const float zx = q.z * q.x;
+    const float zy = q.z * q.y;
+    const float yy = q.y * q.y;
+    const float wx = q.w * q.x;
+    const float wy = q.w * q.y;
+    const float wz = q.w * q.z;
+    Vector3 r;
+    r.x = (1.0f - (zz + yy) * 2.0f) * v.x + (yx - wz) * v.y * 2.0f + (wy + zx) * v.z * 2.0f;
+    r.y = (1.0f - (zz + xx) * 2.0f) * v.y + (wz + yx) * v.x * 2.0f + (zy - wx) * v.z * 2.0f;
+    r.z = (wx + zy) * v.y * 2.0f + (zx - wy) * v.x * 2.0f + (1.0f - (yy + xx) * 2.0f) * v.z;
+    return r;
+}
 // @ 0x00e87db0
 void cCityTerritoryView::UpdateSelection()
 {
     cTerritoryObject* obj = mpObject ? mpObject->Cast(0x2450023) : 0;
 
     mCenter = *obj->mBounds.GetPosition();
+    Vector3& center = mCenter;
 
     int state = 1;
     if (obj->mbHasAlternate)
@@ -1858,8 +1876,9 @@ void cCityTerritoryView::UpdateSelection()
     dir.x = 0.0f;
     dir.y = 0.0f;
     dir.z = 1.0f;
-    const int numFloats = count * 3 + 3;
-    cSPQuaternion q = SP::QuaternionFromDirections(dir, mCenter);
+    const int last = count * 3;
+    const int numFloats = last + 3;
+    cSPQuaternion q = SP::QuaternionFromDirections(dir, center);
     cPlanetModel* planet = (cPlanetModel*)SP::PlanetModel();
     const float step = g_ringAngleRange / (float)count;
 
@@ -1869,35 +1888,20 @@ void cCityTerritoryView::UpdateSelection()
 
     if (count > 0) {
         const float scale = 100.0f / radius;
-        const float zeroScaled = scale * kZero;
         for (int i = 0; i < count; i++) {
-            const float xx = q.x * q.x;
-            const float yx = q.y * q.x;
-            const float zz = q.z * q.z;
-            const float zx = q.z * q.x;
-            const float zy = q.z * q.y;
-            const float yy = q.y * q.y;
-            const float wx = q.w * q.x;
-            const float wz = q.w * q.z;
-            const float wy = q.w * q.y;
             const double angle = (double)i * (double)step;
-            const double cd = cos(angle) * (double)radius;
-            const float c = (float)cd;
-            const double sd = -sin(angle) * (double)radius;
-            const float s = (float)sd;
-            const float cs = (float)(cd * (double)scale);
-            const float ss = (float)((double)scale * sd);
-
+            const float c = (float)cos(angle) * radius;
+            const float s = -(float)sin(angle) * radius;
+            Vector3 p;
+            p.x = c; p.y = s; p.z = 0.0f;
+            Vector3 ps;
+            ps.x = c * scale; ps.y = s * scale; ps.z = 0.0f * scale;
+            const Vector3 ra = RingRotate(q, p);
             Vector3 a;
-            a.y = mCenter.y + (((1.0f - (zz + xx) * 2.0f) * s + ((wz + yx) * c) * 2.0f) + (zy - wx) * 0.0f);
-            a.x = mCenter.x + (((1.0f - (zz + yy) * 2.0f) * c + ((yx - wz) * s) * 2.0f) + (wy + zx) * 0.0f);
-            a.z = mCenter.z + ((((wx + zy) * s + (zx - wy) * c) * 2.0f) + (1.0f - (yy + xx) * 2.0f) * 0.0f);
-
-            const float by = (((wz + yx) * cs + (zy - wx) * zeroScaled) * 2.0f + (1.0f - (zz + xx) * 2.0f) * ss);
+            a.x = center.x + ra.x; a.y = center.y + ra.y; a.z = center.z + ra.z;
+            const Vector3 rb = RingRotate(q, ps);
             Vector3 b;
-            b.x = mCenter.x + (((yx - wz) * ss + (wy + zx) * zeroScaled) * 2.0f + (1.0f - (zz + yy) * 2.0f) * cs);
-            b.y = mCenter.y + by;
-            b.z = mCenter.z + ((((zx - wy) * cs + (wx + zy) * ss) * 2.0f) + (1.0f - (yy + xx) * 2.0f) * zeroScaled);
+            b.x = center.x + rb.x; b.y = center.y + rb.y; b.z = center.z + rb.z;
 
             planet->ProjectToSurface(&inner, &a);
             planet->ProjectToSurface(&outer, &b);
@@ -1922,12 +1926,12 @@ void cCityTerritoryView::UpdateSelection()
         }
     }
 
-    innerRing[count * 3] = innerRing[0];
-    innerRing[count * 3 + 1] = innerRing[1];
-    innerRing[count * 3 + 2] = innerRing[2];
-    outerRing[count * 3] = outerRing[0];
-    outerRing[count * 3 + 1] = outerRing[1];
-    outerRing[count * 3 + 2] = outerRing[2];
+    innerRing[last] = innerRing[0];
+    innerRing[last + 1] = innerRing[1];
+    innerRing[last + 2] = innerRing[2];
+    outerRing[last] = outerRing[0];
+    outerRing[last + 1] = outerRing[1];
+    outerRing[last + 2] = outerRing[2];
 
     ring->SetPoints(0xd, innerRing, numFloats);
     if (second.mp) {
