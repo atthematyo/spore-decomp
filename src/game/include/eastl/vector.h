@@ -36,6 +36,14 @@ class vector : public VectorBase<T, A> {
   void resize(uint32_t n, const value_type& value);                 // out of line in retail, 0x00c34710 for AutoRefCount<SP::cStarRecord>
 #endif
   void DoInsertValue(iterator position, const value_type& value);   // out of line in retail, e.g. 0x00554c30 for string16
+#ifdef EASTL_VECTOR_PUSH_BACK   // only for the files that ask (needs <new>); inline in retail, e.g. in 0x006f2710
+  void push_back(const value_type& value) {
+    if (this->mpEnd < this->mpCapacity)
+      ::new (this->mpEnd++) value_type(value);
+    else
+      DoInsertValue(this->mpEnd, value);
+  }
+#endif
   iterator begin() { return this->mpBegin; }
   iterator end() { return this->mpEnd; }
   uint32_t size() const { return (uint32_t)(this->mpEnd - this->mpBegin); }

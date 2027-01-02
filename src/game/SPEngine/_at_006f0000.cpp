@@ -1,3 +1,5 @@
+#define EASTL_VECTOR_PUSH_BACK   // the inline push_back of eastl::vector
+#include <new>
 #include "SPEngine/FragmentTableStrings.h"
 #include "assign_vector.h"
 #include "vector_copy.h"
@@ -1459,7 +1461,6 @@ void Owner33d0::ReleaseIf()
     }
 }
 
-// @ 0x006f2710
 
 // Retail layouts of the two owned maps in the base resource class.
 struct HtTable_s006f2fb0 {
@@ -1697,6 +1698,224 @@ void __cdecl ApplyStateFromProperty(void* propList, float threshold)
     m->SetState(3, threshold > arr[count - 1]);
 }
 } // namespace port_006f2710
+
+#include "eastl/vector.h"
+#include "eastl/hash_map.h"
+#include "EA/Swarm/cMaterialDescription.h"
+#include "SP/cMaterialInfo.h"
+#include "SP/cMITextureSet.h"
+#include "SP/cShaderDataCustomParams.h"
+#include "SP/cITextureManager.h"
+#include "SP/cIMaterialManager.h"
+#include "SP/cEffectMaterial.h"
+
+void* operator new(size_t size, const char* name, int flags, unsigned debugFlags, const char* file, int line);   // 0x00f473a0
+void operator delete(void* p, const char* name, int flags, unsigned debugFlags, const char* file, int line);
+
+template <> inline int EA::RefCountTemplate<EA::Thread::AtomicInt<int> >::AddRef()
+{
+    return _InterlockedIncrement((long*)&mRefCount.mValue);
+}
+template <> inline int EA::RefCountTemplate<EA::Thread::AtomicInt<int> >::Release()
+{
+    const int n = _InterlockedDecrement((long*)&mRefCount.mValue);
+    if (n == 0)
+    {
+        _InterlockedExchange((long*)&mRefCount.mValue, 1);
+        delete this;
+    }
+    return n;
+}
+inline SP::cMaterialInfo::cData::cData(int id, int size, void* data)
+    : mID((unsigned short)id), mSize((unsigned short)size), mShaderDataPtr(data) {}
+inline SP::cEffectMaterial::cEffectMaterial(SP::cMaterial* material, SP::cMaterialInfo* info)
+    : mMaterial(material), mMaterialInfo(info) {}
+inline SP::cEffectMaterial::~cEffectMaterial() {}
+inline SP::cEffectMaterial& SP::cEffectMaterial::operator=(const SP::cEffectMaterial& x)
+{
+    mMaterial = x.mMaterial;
+    mMaterialInfo = x.mMaterialInfo;
+    return *this;
+}
+
+inline SP::cShaderDataCustomParams::cShaderDataCustomParams() {}
+
+template <typename T> inline const T& Max(const T& a, const T& b) { return a < b ? b : a; }
+template <typename T> inline const T& Min(const T& a, const T& b) { return b < a ? b : a; }
+
+// made-up name
+template <typename T, int kDataID>
+struct cMIShaderData : SP::cMaterialInfo::cData
+{
+    T mData;   // +0x0c
+    cMIShaderData() : SP::cMaterialInfo::cData(kDataID, sizeof(T), &mData) {}
+};
+// made-up name and members
+struct cShaderDataFive
+{
+    float mX, mY, mZ;
+    float mA;
+    float mB;
+};
+typedef cMIShaderData<SP::cShaderDataCustomParams, 518> cMICustomParams;
+typedef cMIShaderData<cShaderDataFive, 517> cMIFive;
+
+inline cSPVector4& cSPVector4::operator=(const rw::math::fpu::Vector4Template<float, 0>& v)
+{
+    x = v.x;
+    y = v.y;
+    z = v.z;
+    w = v.w;
+    return *this;
+}
+extern rw::math::fpu::Vector4Template<float, 0> gDefaultCustomParam;   // 0x0161917c
+
+static inline unsigned int HiBits(unsigned __int64 v, int shift) { return (unsigned int)(v >> shift); }
+
+extern const int kHiShift;
+struct EffectsResourcesX
+{
+    char mPad0[0x54];
+    SP::cITextureManager* mpTextureManager;    // +0x54
+    SP::cIMaterialManager* mpMaterialManager;  // +0x58
+    char mPad5c[0x2c];
+    eastl::hash_map<unsigned int, SP::cEffectMaterial> mEffectMaterials;   // +0x88
+
+    SP::cTextureInstance* GetTexture(unsigned int instanceID, unsigned int groupID)
+    {
+        return mpTextureManager->GetTexture(instanceID, groupID, (SP::cITextureManager::tUseFlags)0);
+    }
+    bool AddMaterial(unsigned __int64 materialID, const EA::Swarm::cMaterialDescription& desc);
+};
+
+static __forceinline void CopyCustomParams(SP::cShaderDataCustomParams& dst, int start,
+                                    const EA::Swarm::cMaterialDescription::cParam& param, int count)
+{
+    int end = start + count;
+    int rowStart = 0;
+    for (int row = 0; row < 16; ++row)
+    {
+        const int lo = Max(rowStart, start);
+        const int hi = Min(rowStart + 4, end);
+        for (int j = lo; j < hi; ++j)
+            (&dst.mParams[row].x)[j - rowStart] = param.mpFloats[j - start];
+        rowStart += 4;
+    }
+}
+
+static __forceinline void EnsureCustomParams(cMICustomParams*& custom)
+{
+    if (!custom)
+    {
+        custom = new ("Graphics", 0, 0, 0, 0) cMICustomParams;
+        for (int i = 0; i < 16; ++i)
+            custom->mData.mParams[i] = gDefaultCustomParam;
+    }
+}
+
+// @ 0x006f2710
+bool EffectsResourcesX::AddMaterial(unsigned __int64 materialID, const EA::Swarm::cMaterialDescription& desc)
+{
+    if (desc.mShaderID == 0xffffffffffffffffULL)
+        return false;
+
+    SP::cMaterial* material = mpMaterialManager->GetMaterial((unsigned int)desc.mShaderID);
+    SP::cMaterialInfo* info = new ("Swarm", 0, 0, 0, 0) SP::cMaterialInfo;
+
+    const int paramCount = (int)desc.mParams.size();
+    for (int i = 0; i < paramCount; ++i)
+    {
+        if (desc.mParams[i].mType == 6)
+        {
+            info->mData.push_back(new ("Graphics", 0, 0, 0, 0) SP::cMITextureSet);
+            break;
+        }
+    }
+
+    const int count = (int)desc.mParams.size();
+    cMICustomParams* custom = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        const EA::Swarm::cMaterialDescription::cParam& param = desc.mParams[i];
+        const unsigned __int64 id = param.mParamID;
+        const int index = (id >= 0x10000) ? (int)(((unsigned int)id - 0x10000) >> 4) : -1;
+        if (index >= 0)
+        {
+            EnsureCustomParams(custom);
+            if (param.mType == 0)
+            {
+                if (index < 64)
+                    (&custom->mData.mParams[index / 4].x)[index % 4] = param.mFloat;
+            }
+            else if (param.mCount > 0)
+            {
+                CopyCustomParams(custom->mData, index, param, param.mCount);
+            }
+        }
+        else
+        {
+            switch (id)
+            {
+            case 0:
+            {
+                SP::cTextureInstance* texture = GetTexture((unsigned int)param.mResourceID, (unsigned int)(param.mResourceID >> 32));
+                if (texture)
+                    ((SP::cMITextureSet*)info->mData[0])->AddTexture(0, texture);
+                break;
+            }
+            case 1:
+            {
+                SP::cTextureInstance* texture = GetTexture((unsigned int)param.mResourceID, (unsigned int)(param.mResourceID >> 32));
+                if (texture)
+                    ((SP::cMITextureSet*)info->mData[0])->AddTexture(1, texture);
+                break;
+            }
+            case 2: case 3: case 4: case 5: case 6: case 7:
+            {
+                SP::cTextureInstance* texture = GetTexture((unsigned int)param.mResourceID, (unsigned int)(param.mResourceID >> 32));
+                if (texture)
+                    ((SP::cMITextureSet*)info->mData[0])->AddTexture((int)param.mParamID - 2, texture);
+                break;
+            }
+            case 8:
+                EnsureCustomParams(custom);
+                if (param.mCount > 0)
+                {
+                    const int end = param.mCount;
+                    int rowStart = 0;
+                    for (int row = 0; row < 16; ++row)
+                    {
+                        const int hi = Min(rowStart + 4, end);
+                        for (int j = rowStart; j < hi; ++j)
+                            (&custom->mData.mParams[row].x)[j - rowStart] = param.mpFloats[j];
+                        rowStart += 4;
+                    }
+                }
+                break;
+            case 9:
+            {
+                cMIFive* p = new ("Graphics", 0, 0, 0, 0) cMIFive;
+                const float* src = param.mpFloats;
+                const float x = src[0], y = src[1], z = src[2];
+                p->mData.mX = x;
+                p->mData.mY = y;
+                p->mData.mZ = z;
+                p->mData.mA = param.mpFloats[3];
+                p->mData.mB = param.mpFloats[4];
+                info->AddShaderData(p);
+                break;
+            }
+            }
+        }
+    }
+    if (custom)
+        info->mData.push_back(custom);
+
+    mEffectMaterials[(unsigned int)materialID] = SP::cEffectMaterial(material, info);
+    return true;
+}
+
+
 
 // ---- migrated from slice s006f3410 (SP::cModelInstanceSet) ------------------
 namespace port_006f3410 {
