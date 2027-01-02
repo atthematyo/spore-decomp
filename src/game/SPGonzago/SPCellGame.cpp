@@ -15379,7 +15379,7 @@ static __forceinline int UnlockedPart_s00e771d0(int type)
 }
 
 static __forceinline LootPoint_s00e771d0 Plus(const LootPoint_s00e771d0& a, const LootPoint_s00e771d0& b) { return LootPoint_s00e771d0(a.x + b.x, a.y + b.y, a.z + b.z); }
-static __forceinline LootPoint_s00e771d0 Minus_s00e771d0(const LootPoint_s00e771d0& a, const LootPoint_s00e771d0& b) { return LootPoint_s00e771d0(a.x - b.x, a.y - b.y, a.z - b.z); }
+static __forceinline LootPoint_s00e771d0 Minus_s00e771d0(const LootPoint_s00e771d0& a, const LootPoint_s00e771d0& b) { return LootPoint_s00e771d0((a.x - b.x), a.y - b.y, a.z - b.z); }
 static __forceinline LootPoint_s00e771d0 Times(const LootPoint_s00e771d0& v, float s) { return LootPoint_s00e771d0(v.x * s, v.y * s, v.z * s); }
 static __forceinline LootPoint_s00e771d0 TimesL(float s, const LootPoint_s00e771d0& v) { return LootPoint_s00e771d0(s * v.x, v.y * s, v.z * s); }
 // The play area as two corner points.
