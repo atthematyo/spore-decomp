@@ -919,8 +919,9 @@ struct TribeModeObj
 };
 struct EmpireObj
 {
-	Vec3 GetColor();                                  // 0x00c32cd0  (sret)
+	cSPColorRGB GetColor();                           // 0x00c32cd0  (sret)
 };
+inline cSPColorRGB::cSPColorRGB(float r, float g, float b) { x = r; y = g; z = b; }
 struct PropObj
 {
 };
@@ -5636,34 +5637,88 @@ u32 __cdecl FUN_00b677a0(u32 key)
 }
 
 // @ 0x00b677e0
-Vec3 FUN_00b677e0(Obj* o)
+cSPColorRGB FUN_00b677e0(Obj* o)
 {
-	Vec3 out;
-
 	if (SP::GetCurrentGameMode() == 0x1654c10)
 	{
 		switch ((int)FUN_00eec990(o))
 		{
 		case 2:
-			out.x = DAT_01687910[0]; out.y = DAT_01687910[1]; out.z = DAT_01687910[2];
-			return out;
+			return *(const cSPColorRGB*)DAT_01687910;
 		case 3:
-			out.x = DAT_0168791c[0]; out.y = DAT_0168791c[1]; out.z = DAT_0168791c[2];
-			return out;
+			return *(const cSPColorRGB*)DAT_0168791c;
 		case 4:
-			out.x = DAT_01687928[0]; out.y = DAT_01687928[1]; out.z = DAT_01687928[2];
-			return out;
+			return *(const cSPColorRGB*)DAT_01687928;
 		case 5:
-			out.x = DAT_01687934[0]; out.y = DAT_01687934[1]; out.z = DAT_01687934[2];
-			return out;
+			return *(const cSPColorRGB*)DAT_01687934;
 		default:
-			out.x = DAT_0156b008[0]; out.y = DAT_0156b008[1]; out.z = DAT_0156b008[2];
-			return out;
+			return *(const cSPColorRGB*)DAT_0156b008;
 		}
 	}
 
 	switch (o->vt->type(o))
 	{
+	case 0xd0036e08:
+		if (FUN_00b18760(o) != 0)
+		{
+			static const cSPColorRGB sColor(1.0f, 0.94f, 0.27f);
+			return sColor;
+		}
+		break;
+
+	case 0xb033b403:
+		{
+			EmpireObj* e = (EmpireObj*)((cStarManager_s00ba_8830*)SP::StarManager())->GetEmpireByID(o->vt->m4c(o));
+			if (e != 0)
+				return e->GetColor();
+		}
+		break;
+
+	case 0xee02c7:
+		{
+			Obj* p = (Obj*)FUN_00b676e0((VObj*)o);
+			if (p != 0)
+			{
+				Obj* q = (Obj*)p->vt->m5c(p);
+				if (q != 0)
+					return SP::cSPIdentity::GetIDColor(*(int*)((char*)q + 0x234));
+			}
+		}
+		break;
+
+	case 0x116d858:
+		{
+			void* v = ((ObjC9d9e0*)FUN_00b18700(o))->Func_c9d9e0();
+			if (v != 0)
+				return SP::cSPIdentity::GetIDColor(*(int*)((char*)v + 0x234));
+		}
+		break;
+
+	case 0x629baec:
+		{
+			void* v = (void*)*(int*)((char*)FUN_00b676c0(o) + 0x10c);
+			if (v != 0)
+				return SP::cSPIdentity::GetIDColor(*(int*)((char*)v + 0x234));
+		}
+		break;
+
+	case 0x4f396a66:
+		{
+			void* v = FUN_00ac80d0_00ac80d0((VObj*)o, 0x18c6d19);
+			if (v != 0)
+				return SP::cSPIdentity::GetIDColor(*(int*)((char*)v + 0x234));
+		}
+		break;
+
+	case 0x4f176642:
+		{
+			Obj* p = (Obj*)FUN_00c0c380(o);
+			return *(const cSPColorRGB*)p->vt->me0(p);
+		}
+
+	case 0x2a8fe3c:
+		return *(const cSPColorRGB*)DAT_0156b008;
+
 	case 0x436f315:
 	case 0xee9b2232:
 	case 0x137e8e0:
@@ -5675,82 +5730,12 @@ Vec3 FUN_00b677e0(Obj* o)
 		{
 			void* v = ((SP::cGameNounManager*)((void*)SP::NounManager()))->GetCivilizationById(o->vt->m4c(o));
 			if (v != 0)
-				return *(Vec3*)((char*)v + 0xc4);
+				return *(const cSPColorRGB*)((char*)v + 0xc4);
 		}
-		break;
-
-	case 0x116d858:
-		{
-			void* v = ((ObjC9d9e0*)FUN_00b18700(o))->Func_c9d9e0();
-			if (v != 0)
-				return *(const Vec3*)&SP::cSPIdentity::GetIDColor(*(int*)((char*)v + 0x234));
-		}
-		break;
-
-	case 0xb033b403:
-		{
-			int id = o->vt->m4c(o);
-			EmpireObj* e = (EmpireObj*)((StarMgr*)SP::StarManager())->Func_ba9370(id);
-			if (e != 0)
-				return e->GetColor();
-		}
-		break;
-
-	case 0xd0036e08:
-		if (FUN_00b18760(o) != 0)
-		{
-			if ((DAT_01687958 & 1) == 0)
-			{
-				DAT_01687958 |= 1;
-				DAT_0168794c = DAT_01485720;
-				DAT_01687950 = DAT_013f6b64;
-				DAT_01687954 = DAT_01464988;
-			}
-			out.x = DAT_0168794c; out.y = DAT_01687950; out.z = DAT_01687954;
-			return out;
-		}
-		break;
-
-	case 0xee02c7:
-		{
-			Obj* p = (Obj*)FUN_00b676e0((VObj*)o);
-			if (p != 0)
-			{
-				Obj* q = (Obj*)p->vt->m5c(p);
-				if (q != 0)
-					return *(const Vec3*)&SP::cSPIdentity::GetIDColor(*(int*)((char*)q + 0x234));
-			}
-		}
-		break;
-
-	case 0x629baec:
-		{
-			void* v = (void*)*(int*)((char*)FUN_00b676c0(o) + 0x10c);
-			if (v != 0)
-				return *(const Vec3*)&SP::cSPIdentity::GetIDColor(*(int*)((char*)v + 0x234));
-		}
-		break;
-
-	case 0x4f176642:
-		{
-			Obj* p = (Obj*)FUN_00c0c380(o);
-			return *(Vec3*)p->vt->me0(p);
-		}
-
-	case 0x4f396a66:
-		{
-			void* v = FUN_00ac80d0_00ac80d0((VObj*)o, 0x18c6d19);
-			if (v != 0)
-				return *(const Vec3*)&SP::cSPIdentity::GetIDColor(*(int*)((char*)v + 0x234));
-		}
-		break;
-
-	default:
 		break;
 	}
 
-	out.x = DAT_0156b008[0]; out.y = DAT_0156b008[1]; out.z = DAT_0156b008[2];
-	return out;
+	return *(const cSPColorRGB*)DAT_0156b008;
 }
 
 // @ 0x00b67b90
