@@ -746,22 +746,23 @@ __forceinline void MergeEdgeRings(cEltArrayRef& edgeMap, uint32_t e0, uint32_t e
 }
 
 template <typename T>
+inline const T& EltAtC(const cEltArrayRef& r, int i) { return *(const T*)(r.mData + r.mEltStride * i); }
+template <typename T>
 __forceinline void CompactTriangles(const cEltArrayRef& posIdx, cEltArrayRef& adjIdx, cEltArrayRef& edgeMap,
-                                    int* corners, int* remap, int nTris, int& numOut) {
-    for (int i = 0; i < nTris; i++) {
+                                    SpVector<int>& corners, SpVector<int>& remap, int nTris, int& numOut) {
+    const int* tri = corners.data();
+    for (int i = 0; i < nTris; i++, tri += 3) {
         int i3 = i * 3;
-        const T p0 = *(const T*)(posIdx.mData + posIdx.mEltStride * corners[i3]);
-        const T p1 = *(const T*)(posIdx.mData + posIdx.mEltStride * corners[i3 + 1]);
-        const T p2 = *(const T*)(posIdx.mData + posIdx.mEltStride * corners[i3 + 2]);
         int degenerate = 0;
-        if (p0 == p1) degenerate = 1;
-        if (p1 == p2) degenerate += 2;
-        if (p2 == p0) degenerate += 3;
+        if (EltAtC<T>(posIdx, tri[0]) == EltAtC<T>(posIdx, tri[1])) degenerate = 1;
+        const T p2 = EltAtC<T>(posIdx, corners[i3 + 2]);
+        if (EltAtC<T>(posIdx, tri[1]) == p2) degenerate += 2;
+        if (p2 == EltAtC<T>(posIdx, tri[0])) degenerate += 3;
         remap[i3] = numOut;
         if (degenerate == 0) {
-            corners[numOut++] = corners[i3];
+            corners[numOut++] = tri[0];
             remap[i3 + 1] = numOut;
-            corners[numOut++] = corners[i3 + 1];
+            corners[numOut++] = tri[1];
             remap[i3 + 2] = numOut;
             corners[numOut++] = corners[i3 + 2];
         } else {
@@ -2902,21 +2903,13 @@ void CreateEdges(SP::cMeshData* mesh)
             if (vertIdx.mEltSize == 4) {
                 n = vertIdx.mNumElts;
                 corners.resize(n);
-                const unsigned char* p = vertIdx.mData;
-                int* const out = corners.data();
-                for (int i = 0; i < n; i++) {
-                    out[i] = *(const uint32_t*)p;
-                    p += vertIdx.mEltStride;
-                }
+                for (int i = 0; i < n; i++)
+                    corners[i] = *(const uint32_t*)(vertIdx.mData + vertIdx.mEltStride * i);
             } else if (vertIdx.mEltSize == 2) {
                 n = vertIdx.mNumElts;
                 corners.resize(n);
-                const unsigned char* p = vertIdx.mData;
-                int* const out = corners.data();
-                for (int i = 0; i < n; i++) {
-                    out[i] = *(const unsigned short*)p;
-                    p += vertIdx.mEltStride;
-                }
+                for (int i = 0; i < n; i++)
+                    corners[i] = *(const unsigned short*)(vertIdx.mData + vertIdx.mEltStride * i);
             }
         } else {
             n = mesh->mSections.mpBegin[s].mNumVertices;
@@ -2929,9 +2922,9 @@ void CreateEdges(SP::cMeshData* mesh)
         int numOut = 0;
         int nTris = n / 3;
         if (posIdx.mEltSize == 4)
-            CompactTriangles<uint32_t>(posIdx, adjIdx, edgeMap, corners.data(), remap.data(), nTris, numOut);
+            CompactTriangles<uint32_t>(posIdx, adjIdx, edgeMap, corners, remap, nTris, numOut);
         else if (posIdx.mEltSize == 2)
-            CompactTriangles<unsigned short>(posIdx, adjIdx, edgeMap, corners.data(), remap.data(), nTris, numOut);
+            CompactTriangles<unsigned short>(posIdx, adjIdx, edgeMap, corners, remap, nTris, numOut);
 
         EA::Thread::ThreadSleep(0);
         if (numOut == n)
