@@ -188,8 +188,9 @@ static void Show7c(void* w, bool v) {
 // @ 0x00e52d80
 void FUN_00e52d80(float dt) {
   if (CellGame17()->mTime_51d0 > 0.0f) CellGame17()->mTime_51d0 -= dt;
-  if (CellGame17()->mTime_51cc > 0.0f) CellGame17()->mTime_51cc -= dt;
-  bool byteA = (CellGame17()->mTime_51cc > 0.0f) ? false : (CellGame17()->mpSlotData_5190->mField_69 != 0);
+  float& timer = CellGame17()->mTime_51cc;
+  if (CellGame17()->mTime_51cc > 0.0f) timer -= dt;
+  bool byteA = (timer > 0.0f) ? false : (CellGame17()->mpSlotData_5190->mField_69 != 0);
   bool eq1000 = (CellGame17()->mpSlotData_5190->mField_1c == 1000);
 
   Show7c(FindWin(0x44837c0), byteA);
