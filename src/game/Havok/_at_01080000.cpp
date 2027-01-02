@@ -4350,7 +4350,6 @@ class hkCollisionDispatcher_s0108_69e0                   // size 0x1c28 (32-bit 
 	hkAgentFuncs_s0108_69e0 m_agent2Func[64];             // +0x990 (stride 0x14 in the 32-bit binary)
 	uint8_t m_pad0e90[0x19d4 - 0xe90];         // (agent3 tables)
 	char m_collisionQualityTable[8][8];        // +0x19d4
-	hkBool_s0108_69e0 getIsEnabled(int a, int b) const { return hkBool_s0108_69e0(m_collisionQualityTable[a][b] != 0); }
 	void registerCollisionAgent(hkAgentFuncs_s0108_69e0& funcs, int typeA, int typeB);   // 0x010CD3E0
 };
 class hkBroadPhase_s0108_69e0;
@@ -4606,7 +4605,7 @@ void hkWorld_s00ae_f610::updateCollisionFilterOnWorld(hkUpdateCollisionFilterOnW
 					{
 						hkAgentNnEntry* entry = (hkAgentNnEntry*)p;
 						const bool keep = m_collisionFilter->isCollisionEnabled((const hkCollidable_s0108_69e0&)*entry->m_collidable[0], (const hkCollidable_s0108_69e0&)*entry->m_collidable[1]) &&
-						                  m_collisionDispatcher->getIsEnabled(entry->m_collidable[0]->m_broadPhaseHandle.m_objectQualityType, entry->m_collidable[1]->m_broadPhaseHandle.m_objectQualityType);
+						                  m_collisionDispatcher->m_collisionQualityTable[entry->m_collidable[0]->m_broadPhaseHandle.m_objectQualityType][entry->m_collidable[1]->m_broadPhaseHandle.m_objectQualityType];
 						if (!keep)
 						{
 							agentsToRemove.pushBack(entry);
