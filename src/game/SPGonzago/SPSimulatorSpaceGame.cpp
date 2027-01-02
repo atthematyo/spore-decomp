@@ -3146,9 +3146,8 @@ bool cSPSimulatorSpaceGame_s0100_77e0::UpdateInterceptorUFO(cSPGameDataUFO_s0100
             SP::cSPTimer& timer = ufo->mOrbitTimer;
             if (!timer.IsRunning())
                 timer.Restart();
-            unsigned __int64 elapsed = timer.GetElapsedTime();
+            float t = (float)timer.GetElapsedTime() * 0.001f;
             int period = ufo->mOrbitPeriod + ::kUFOOrbitPeriodBias;
-            float t = (float)elapsed * 0.001f;
 
             Vector3 tmp2;
             const Vector3* pUp;
@@ -3214,9 +3213,8 @@ bool cSPSimulatorSpaceGame_s0100_77e0::UpdateInterceptorUFO(cSPGameDataUFO_s0100
             SP::cSPTimer& timer = ufo->mOrbitTimer;
             if (!timer.IsRunning())
                 timer.Restart();
-            unsigned __int64 elapsed = timer.GetElapsedTime();
+            float t = (float)timer.GetElapsedTime() * 0.001f;
             int period = ufo->mOrbitPeriod + ::kUFOOrbitPeriodBias;
-            float t = (float)elapsed * 0.001f;
 
             const Vector3& axis = ufo->mOrbitAxis;
             Vector3 tmp;
