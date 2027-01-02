@@ -5402,8 +5402,8 @@ inline cSPVector3 Cross(const RwVector3& a, const RwVector3& b)
 {
     return cSPVector3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 }
-inline float SquaredLength(const RwVector3& v) { return v.x * v.x + v.y * v.y + v.z * v.z; }
-inline float Length(const RwVector3& v) { return sqrtf(v.x * v.x + v.y * v.y + v.z * v.z); }
+inline float SquaredLength(const RwVector3& v) { return v.z * v.z + v.y * v.y + v.x * v.x; }
+inline float Length(const RwVector3& v) { return sqrtf(v.z * v.z + v.y * v.y + v.x * v.x); }
 }  // namespace ranged_attack_vectors
 struct BoundingBox {
     cSPVector3 mMin;
@@ -5440,8 +5440,8 @@ static inline cSPVector3 Vector3_Normalize(const cSPVector3& v)
 }
 Matrix3 Matrix3FromFacingAndUp(const Vector3Ops& facing, const Vector3Ops& up);          // 0x0069b440
 Matrix3* Matrix3FromFacingAndUp(Matrix3* out, const cSPVector3* facing, const cSPVector3* up);   // 0x0069b440
-extern "C" Matrix3 FUN_00afa0c0(const cSPVector3& x, const cSPVector3& y, const cSPVector3& z) throw(...);     // 0x00afa0c0
-cSPVector3 RotateVector_s00c1_2640(const cSPVector3& v, const RwQuaternion& q);                       // 0x0059aed0
+extern "C" Matrix3* FUN_00afa0c0(Matrix3* out, const cSPVector3& x, const cSPVector3& y, const cSPVector3& z) throw(...);     // 0x00afa0c0
+cSPVector3* RotateVector_s00c1_2640(cSPVector3* out, const cSPVector3& v, const RwQuaternion& q);                       // 0x0059aed0
 extern const cSPVector3 kUpAxis;                // 0x0168db54
 static const uint32_t kGameDataUFO = 0x18ebadc;
 namespace EA {
@@ -5665,12 +5665,8 @@ void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
                     // ballistic step under planet gravity
                     cSPVector3 up = normalized_safe(attack->mPosition);
                     float g = gravity * deltaTime;
-                    attack->mVelocity.x += up.x * g;
-                    attack->mVelocity.y += up.y * g;
-                    attack->mVelocity.z += up.z * g;
-                    newPos.x = attack->mVelocity.x * deltaTime + attack->mPosition.x;
-                    newPos.y = deltaTime * attack->mVelocity.y + attack->mPosition.y;
-                    newPos.z = attack->mVelocity.z * deltaTime + attack->mPosition.z;
+                    attack->mVelocity = attack->mVelocity + up * g;
+                    newPos = attack->mVelocity * deltaTime + attack->mPosition;
                     attack->mbHoming = SquaredLength(newPos) < SquaredLength(aim);
                 }
                 if (attack->mbHoming) {
@@ -5699,7 +5695,8 @@ void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
                 if (targetSpatial && newPos.x >= box.mMin.x && box.mMax.x >= newPos.x && newPos.y >= box.mMin.y &&
                     box.mMax.y >= newPos.y && newPos.z >= box.mMin.z && box.mMax.z >= newPos.z) {
                     // cylinder test around the target's up axis
-                    cSPVector3 axis = RotateVector_s00c1_2640(kUpAxis, targetSpatial->GetOrientation());
+                    cSPVector3 rotated;
+                    cSPVector3 axis = *RotateVector_s00c1_2640(&rotated, kUpAxis, targetSpatial->GetOrientation());
                     const cSPVector3& targetPos = targetSpatial->GetPosition();
                     cSPVector3 rel = newPos - targetPos;
                     float along = rel.z * axis.z + rel.y * axis.y + rel.x * axis.x;
@@ -5715,7 +5712,9 @@ void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
                             t.SetOffsetOutOfLine(attack->mPosition);
                             cSPVector3 up = Vector3_Normalize(targetSpatial->GetPosition());
                             cSPVector3 side = Cross(dir, up);
-                            t.SetRotation(FUN_00afa0c0(dir, up, side));
+                            Matrix3 basis;
+                            FUN_00afa0c0(&basis, dir, up, side);
+                            t.SetRotation(basis);
                             attack->mpHitEffect.mpObject->SetTransform(t);
                             attack->mpHitEffect.mpObject->Start(0);
                         }
