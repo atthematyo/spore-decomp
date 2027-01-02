@@ -2727,7 +2727,7 @@ struct AStarOpenList_s5c00 {
         end -= (last - first);
     }
     void clear() { Erase(begin, end); }
-    int size() const { return (int)(end - begin); }
+    int size() const { return (int)(end - begin); } QueueEntry_s5c00* First() { return begin; } QueueEntry_s5c00* Last() { return end; } bool Empty() const { return begin == end; } QueueEntry_s5c00& Back() { return *(end - 1); } void PopBack() { --end; }
     QueueEntry_s5c00& operator[](int i) { return begin[i]; }
 };
 struct CAStar {
@@ -3961,149 +3961,172 @@ static __forceinline int PushSnapshot_s5c00()
 {
     unsigned int* p = g_167a298;
     unsigned int* np = p + 5;
-    if (np == g_167a2a0)
-        return g_167a280.push_back(&g_167a220);
-    g_167a298 = np;
-    if (p == 0)
-        return (int)np;
-    p[0] = g_167a220;
-    p[1] = g_167a224;
-    p[2] = g_167a228;
-    p[3] = g_167a22c;
-    p[4] = g_167a230;
-    return (int)g_167a230;
+    if (np != g_167a2a0) {
+        g_167a298 = np;
+        if (p == 0)
+            return (int)np;
+        p[0] = g_167a220;
+        p[1] = g_167a224;
+        p[2] = g_167a228;
+        p[3] = g_167a22c;
+        p[4] = g_167a230;
+        return (int)g_167a230;
+    }
+    return g_167a280.push_back(&g_167a220);
+}
+// A point of the curve handed back to the caller; the same layout as CurvePoint_s5c00, with the constructor in sight.
+struct OpenEntry_s5c00 { unsigned int cost; unsigned int key; };   // QueueEntry_s5c00 as step() reads it: the cost as its bits
+static inline OpenEntry_s5c00& Open_s5c00(AStarOpenList_s5c00& list, int i) { return *(OpenEntry_s5c00*)&list[i]; }
+static inline const unsigned int& Least_s5c00(const unsigned int& a, const unsigned int& b) { return b < a ? b : a; }
+struct PenaltySet_s5c00 : PenaltyCounter_s5c00 {
+    void clear() { DoFreeNodes(mpNodes, bucketCount); size = 0; }
+};
+struct PathPoint_s5c00 {
+    float x, y, z, w;
+    unsigned int field10, pad14[9];
+    unsigned char field38, pad39[3];
+    PathPoint_s5c00(const Vec3& p) { x = p.x; y = p.y; z = p.z; w = 1.0f; field10 = 0; field38 = 0; }
+};
+static inline PenaltySet_s5c00& Penalty_s5c00(CAStar* self) { return *(PenaltySet_s5c00*)self->pad50; }
+// Whoever asked for the path: told whether one was found.
+struct PathOwner_s5c00 {
+    virtual void v00();
+    virtual void OnPathDone(bool found);
+};
+// The scratch list of cells from the goal back to the start.
+struct PathKeys_s5c00 : FixedKeyVec_s5c00 {
+    PathKeys_s5c00() {}
+};
+// The callbacks a request carries (Chunk_s5c00::a1).
+struct PathCallbacks_s5c00 {
+    void* m00;
+    bool (__cdecl* mValidate)(void* from, void* to, float lo, float hi);
+    void* m08;
+    float (__cdecl* mStepCost)(void* from, unsigned int cell);
+    float (__cdecl* mHeuristic)(unsigned int cell, void* to, float lo, float hi);
+};
+static inline PathCallbacks_s5c00& Callbacks_s5c00(Chunk_s5c00* chunk) { return *(PathCallbacks_s5c00*)chunk->a1; }
+static inline bool IsStraight_s5c00(unsigned int a, unsigned int b, unsigned int c)
+{
+    return (a >> 17) == (b >> 17) && (b >> 17) == (c >> 17)
+        && (((a & 0xff) == (b & 0xff) && (b & 0xff) == (c & 0xff))
+         || (((a >> 8) & 0xff) == ((b >> 8) & 0xff) && ((b >> 8) & 0xff) == ((c >> 8) & 0xff))
+         || ((a & 0xff) - (b & 0xff) == (b & 0xff) - (c & 0xff)
+             && ((a >> 8) & 0xff) - ((b >> 8) & 0xff) == ((b >> 8) & 0xff) - ((c >> 8) & 0xff)));
 }
 
 // @ 0x00ac5c00
 int CAStar::step()
 {
-    PenaltyCounter_s5c00& penalty = *(PenaltyCounter_s5c00*)pad50;
     if (g_1565b14 != 0)
         g_1565b14 = 0;
-    ((PlanetModelOps_s5c00*)PlanetModel_0b3d350())->update();
+    ((PlanetModelOps_s5c00*)SP::PlanetModel())->update();
     Chunk_s5c00* chunk = (Chunk_s5c00*)this->sentinel.next;
-    if (pathVec.begin == pathVec.end) {
+    if (pathVec.Empty()) {
         g_167a228 = 0;
         g_167a22c = 0;
         *(unsigned char*)&g_167a230 = 0;
         g_167a224 = 0;
-        typedef bool (__cdecl* ValidateFn)(void*, void*, float, float);
-        ValidateFn validate = (ValidateFn)(void*)chunk->a1[1];
-        if (!validate(chunk->a2, chunk->a3, chunk->lo, chunk->hi)) {
+        if (!Callbacks_s5c00(chunk).mValidate(chunk->a2, chunk->a3, chunk->lo, chunk->hi)) {
             *(unsigned char*)&g_167a230 = 0;
             PushSnapshot_s5c00();
             CurveVec_s5c00* curve = (CurveVec_s5c00*)chunk->param6;
             if (curve != 0)
                 curve->erase(curve->mpBegin, curve->mpEnd);
-            void* owner = chunk->owner;
+            PathOwner_s5c00* const owner = (PathOwner_s5c00*)chunk->owner;
             this->release(owner);
-            typedef int (__thiscall* OwnerFn)(void*, int);
-            OwnerFn fn = (OwnerFn)(*(void***)owner)[1];
-            return fn(owner, 0);
+            owner->OnPathDone(false);
+            return 0;
         }
         unsigned int a9 = (unsigned int)chunk->a9;
         if (a9 != this->mUsePenalty) {
             this->mUsePenalty = a9;
-            penalty.DoFreeNodes(penalty.mpNodes, penalty.bucketCount);
-            penalty.size = 0;
+            Penalty_s5c00(this).clear();
         }
         FillDwords_s5c00(this->mpNodes, kNoNeighbour_s5c00, 0x18000);
         FillDwords_s5c00(this->mpCostBits, 0x7f7fffff, 0x18000);
-        pathVec.erase(pathVec.begin, pathVec.end);
+        pathVec.erase(pathVec.First(), pathVec.Last());
         pathVec.resize(9);
         const Vec3* start = (const Vec3*)chunk->a2;
-        float px = start->x, py = start->y, pz = start->z;
-        float ax = fabsf(px), ay = fabsf(py), az = fabsf(pz);
-        float uf, vf, auxf;
-        int face;
-        if (az < ax || az < ay) {
-            if (ay < ax) {
-                uf = (py / px + kFloatOne) * k64;
-                vf = (pz / ax + kFloatOne) * k64;
-                face = (px < g_zero) ? 3 : 2;
-                auxf = vf;
-            } else {
-                uf = (pz / py + kFloatOne) * k64;
-                vf = (px / ay + kFloatOne) * k64;
-                face = (py < g_zero) ? 5 : 4;
-                auxf = vf;
-            }
+        const float px = start->x;
+        const float ax = fabsf(px);
+        const float py = start->y;
+        const float ay = fabsf(py);
+        const float pz = start->z;
+        const float az = fabsf(pz);
+        int u, v, face;
+        if (az >= ax && az >= ay) {
+            u = SseTruncToInt((px / pz + 1.0f) * 64.0f);
+            v = SseTruncToInt((start->y / az + 1.0f) * 64.0f);
+            face = (start->z >= 0.0f) ? 0 : 1;
+        } else if (ay >= ax) {
+            u = SseTruncToInt((pz / py + 1.0f) * 64.0f);
+            v = SseTruncToInt((start->x / ay + 1.0f) * 64.0f);
+            face = (start->y >= 0.0f) ? 4 : 5;
         } else {
-            uf = (px / pz + kFloatOne) * k64;
-            vf = (py / az + kFloatOne) * k64;
-            face = (pz < g_zero) ? 1 : 0;
-            auxf = ax;
+            u = SseTruncToInt((py / px + 1.0f) * 64.0f);
+            v = SseTruncToInt((start->z / ax + 1.0f) * 64.0f);
+            face = (start->x >= 0.0f) ? 2 : 3;
         }
-        int u = (int)uf;
-        int v = (int)vf;
         if (u == 0x80) u = 0x7f;
         if (v == 0x80) v = 0x7f;
-        unsigned int auxBits = FloatToBits_s5c00(auxf);
+        unsigned int cell;      // never set: only its bit 16 goes into the key
         unsigned int key = (((unsigned int)(v & 0xff) | ((unsigned int)face << 9)) << 8)
-                         | (auxBits & 0x10000)
+                         | (cell & 0x10000)
                          | (unsigned int)(u & 0xff);
         unsigned int keys[9];
         keys[0] = key;
         GetCellNeighbours_s5c00(key, (float*)&keys[1]);
-        typedef float (__cdecl* StepCostFn)(void*, unsigned int);
-        typedef float (__cdecl* HeuristicFn)(unsigned int, void*, float, float);
-        StepCostFn stepCost = (StepCostFn)(void*)chunk->a1[3];
-        HeuristicFn heuristic = (HeuristicFn)(void*)chunk->a1[4];
         int hole = -1;
-        unsigned int s10 = auxBits;
         for (int i = 0; i < 9; i++) {
-            unsigned int k = keys[i];
+            const unsigned int k = keys[i];
             if (k == kNoNeighbour_s5c00) {
                 hole = i;
                 continue;
             }
             int cell = CellIndex_s5c00(k);
-            float g = stepCost(chunk->a2, k);
+            float g = Callbacks_s5c00(chunk).mStepCost(chunk->a2, k);
             this->mpNodes[cell] = kRootParent_s5c00;
             this->mpCostBits[cell] = FloatToBits_s5c00(g);
-            float f = heuristic(k, chunk->a3, chunk->lo, chunk->hi) + g;
+            float f = Callbacks_s5c00(chunk).mHeuristic(keys[i], chunk->a3, chunk->lo, chunk->hi) + g;
             if (i > 4) {
-                unsigned int cb = FloatToBits_s5c00(pathVec[(i & 3) + 1].cost);
-                unsigned int pb = FloatToBits_s5c00(pathVec[((i - 1) & 3) + 1].cost);
-                if (cb < pb)
-                    pb = cb;
-                s10 = pb;
-                float mn = BitsToFloat_s5c00(pb);
-                if (mn > f)
-                    f = mn;
+                const float least = BitsToFloat_s5c00(Least_s5c00(Open_s5c00(pathVec, ((i - 1) & 3) + 1).cost, Open_s5c00(pathVec, (i & 3) + 1).cost));
+                if (least > f)
+                    f = least;
             }
-            pathVec[i].cost = f;
-            pathVec[i].key = k;
+            Open_s5c00(pathVec, i).cost = FloatToBits_s5c00(f);
+            Open_s5c00(pathVec, i).key = k;
         }
         if (hole != -1) {
-            QueueEntry_s5c00* last = pathVec.end - 1;
-            pathVec.begin[hole].cost = last->cost;
-            pathVec.begin[hole].key = last->key;
-            pathVec.end = last;
+            Open_s5c00(pathVec, hole) = *(OpenEntry_s5c00*)&pathVec.Back();
+            pathVec.PopBack();
         }
-        return Heapify_s5c00(pathVec.begin, pathVec.end, s10 & 0xffffff00);
+        struct EmptyLess {};
+        return ((int (__cdecl*)(QueueEntry_s5c00*, QueueEntry_s5c00*, EmptyLess))FUN_00ac3fa0)(pathVec.First(), pathVec.Last(), EmptyLess());
     }
-    QueueEntry_s5c00* root = pathVec.begin;
-    if (FloatToBits_s5c00(root->cost) > this->mpCostBits[CellIndex_s5c00(root->key)]) {
+    const OpenEntry_s5c00& root = Open_s5c00(pathVec, 0);
+    if (root.cost > this->mpCostBits[CellIndex_s5c00(root.key)]) {
         int expandResult = ExpandRequest_s5c00(this);
-        if (pathVec.begin != pathVec.end)
+        if (!pathVec.Empty())
             return expandResult;
     }
-    unsigned char nonEmpty = (pathVec.begin != pathVec.end) ? 1 : 0;
-    if (nonEmpty != 0) {
+    const bool found = !pathVec.Empty();
+    if (found) {
         CurveVec_s5c00* curve = (CurveVec_s5c00*)chunk->param6;
         if (curve != 0) {
             curve->erase(curve->mpBegin, curve->mpEnd);
             FixedKeyVec_s5c00 path;
-            unsigned int k = pathVec.begin->key & ~0x10000u;
+            unsigned int k = Open_s5c00(pathVec, 0).key & ~0x10000u;
             if (chunk->flag != 0) {
                 CurvePoint_s5c00 cp;
                 cp.ctor((const Vec3*)chunk->a3);
-                curve->push_back(&cp);
+                ((CurveVec_s5c00*)chunk->param6)->push_back(&cp);
             }
             while (k != kRootParent_s5c00) {
                 if (path.mpEnd < path.mpCapacity) {
-                    *path.mpEnd++ = k;
+                    unsigned int* const place = path.mpEnd++;
+                    if (place)
+                        *place = k;
                 } else {
                     path.DoAssignValues(path.mpEnd, &k);
                 }
@@ -4112,76 +4135,45 @@ int CAStar::step()
                     int value;
                     *(unsigned char*)&value = zero;
                     unsigned char scratch[12];
-                    penalty.DoInsertValue(scratch, &k, value);
+                    Penalty_s5c00(this).DoInsertValue(scratch, &k, value);
                 }
                 k = this->mpNodes[CellIndex_s5c00(k)] & ~0x10000u;
             }
-            int count = (int)(path.mpEnd - path.mpBegin);
+            const int count = (int)(path.mpEnd - path.mpBegin);
             int prev = 0;
             if (count > 0) {
                 unsigned int k0 = path.mpBegin[0];
                 Vec3 dir;
                 DirToVec3_s5c00(k0 >> 17, k0 & 0xff, (k0 >> 8) & 0xff, &dir);
                 Vec3 pos;
-                Vec3* got = ((PlanetModelGet_s5c00*)PlanetModel_0b3d350())->GetPoint(&pos, &dir);
+                Vec3* got = ((PlanetModelGet_s5c00*)SP::PlanetModel())->GetPoint(&pos, &dir);
                 CurvePoint_s5c00 cp;
                 cp.ctor(got);
-                curve->push_back(&cp);
-                int i = 2;
-                if (count > 2) {
-                    do {
-                        unsigned int kprev = path.mpBegin[prev];
-                        unsigned int kcur = path.mpBegin[i - 1];
-                        unsigned int knext = path.mpBegin[i];
-                        bool collinear;
-                        if (i - prev < 5
-                            && (kprev >> 17) == (kcur >> 17)
-                            && (kcur >> 17) == (knext >> 17)) {
-                            unsigned int uprev = kprev & 0xff;
-                            unsigned int ucur = kcur & 0xff;
-                            unsigned int unext = knext & 0xff;
-                            if (uprev == ucur && ucur == unext) {
-                                collinear = true;
-                            } else {
-                                unsigned int vprev = (kprev >> 8) & 0xff;
-                                unsigned int vcur = (kcur >> 8) & 0xff;
-                                unsigned int vnext = (knext >> 8) & 0xff;
-                                if (vprev == vcur && vcur == vnext) {
-                                    collinear = true;
-                                } else {
-                                    collinear = ((int)uprev - (int)ucur == (int)ucur - (int)unext)
-                                             && ((int)vprev - (int)vcur == (int)vcur - (int)vnext);
-                                }
-                            }
-                        } else {
-                            collinear = false;
-                        }
-                        if (!collinear) {
-                            prev = i - 1;
-                            Vec3 mdir;
-                            DirToVec3_s5c00(kcur >> 17, kcur & 0xff, (kcur >> 8) & 0xff, &mdir);
-                            Vec3 mpos;
-                            Vec3* mgot = ((PlanetModelGet_s5c00*)PlanetModel_0b3d350())->GetPoint(&mpos, &mdir);
-                            CurvePoint_s5c00 mcp;
-                            mcp.ctor(mgot);
-                            curve->push_back(&mcp);
-                        }
-                        i++;
-                    } while (i < count);
+                ((CurveVec_s5c00*)chunk->param6)->push_back(&cp);
+                for (int i = 2; i < count; ++i) {
+                    const unsigned int kprev = path.mpBegin[prev];
+                    const unsigned int kcur = path.mpBegin[i - 1];
+                    const unsigned int knext = path.mpBegin[i];
+                    if (!(i - prev < 5 && IsStraight_s5c00(kprev, kcur, knext))) {
+                        prev = i - 1;
+                        Vec3 mdir;
+                        DirToVec3_s5c00(kcur >> 17, kcur & 0xff, (kcur >> 8) & 0xff, &mdir);
+                        Vec3 mpos;
+                        const PathPoint_s5c00 point(*((PlanetModelGet_s5c00*)SP::PlanetModel())->GetPoint(&mpos, &mdir));
+                        ((CurveVec_s5c00*)chunk->param6)->push_back((const CurvePoint_s5c00*)&point);
+                    }
                 }
                 if (count > 1) {
                     unsigned int klast = path.mpEnd[-1];
                     Vec3 ldir;
                     DirToVec3_s5c00(klast >> 17, klast & 0xff, (klast >> 8) & 0xff, &ldir);
                     Vec3 lpos;
-                    Vec3* lgot = ((PlanetModelGet_s5c00*)PlanetModel_0b3d350())->GetPoint(&lpos, &ldir);
-                    CurvePoint_s5c00 lcp;
-                    lcp.ctor(lgot);
-                    curve->push_back(&lcp);
+                    const PathPoint_s5c00 point(*((PlanetModelGet_s5c00*)SP::PlanetModel())->GetPoint(&lpos, &ldir));
+                    ((CurveVec_s5c00*)chunk->param6)->push_back((const CurvePoint_s5c00*)&point);
                 }
             }
-            ReverseCurve_s5c00(curve->mpBegin, curve->mpEnd);
-            g_167a22c = (unsigned int)(curve->mpEnd - curve->mpBegin);
+            ReverseCurve_s5c00(((CurveVec_s5c00*)chunk->param6)->mpBegin, ((CurveVec_s5c00*)chunk->param6)->mpEnd);
+            g_167a22c = (unsigned int)(((CurveVec_s5c00*)chunk->param6)->mpEnd - ((CurveVec_s5c00*)chunk->param6)->mpBegin);
             if (g_1565bf8 != 0)
                 RelaxPath_s5c00(chunk->param6, chunk->a1);
             if (path.mpBegin != 0 && path.mpBegin != path.mpPoolBegin)
@@ -4194,13 +4186,9 @@ int CAStar::step()
             curve->erase(curve->mpBegin, curve->mpEnd);
         *(unsigned char*)&g_167a230 = 0;
     }
-    int nonEmptyArg;
-    *(unsigned char*)&nonEmptyArg = nonEmpty;
-    void* owner = chunk->owner;
+    PathOwner_s5c00* const owner = (PathOwner_s5c00*)chunk->owner;
     this->release(owner);
-    typedef int (__thiscall* OwnerFn)(void*, int);
-    OwnerFn fn = (OwnerFn)(*(void***)owner)[1];
-    fn(owner, nonEmptyArg);
+    owner->OnPathDone(found);
     return PushSnapshot_s5c00();
 }
 
