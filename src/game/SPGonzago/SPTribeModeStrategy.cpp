@@ -3399,7 +3399,9 @@ class cTribeModeStrategy_s00cd_9da0 {
 public:
     uint32_t pad_00[0xe8/4];                                    // 0x000..0x0e8
     uint32_t mPosseInfos[0x74/4];                               // 0x0e8..0x15c
-    uint32_t pad_15c[0x1490/4 - 0x15c/4];                       // 0x15c..0x1490
+    uint32_t pad_15c[0x240/4 - 0x15c/4];
+    void* mpUI;                                                 // 0x240
+    uint32_t pad_244[0x1490/4 - 0x244/4];
 
     int UpgradePlayerTribe();                                   // 0x00CDA370, the "TRG_Upgrade" trigger it posted
 };
@@ -8899,41 +8901,256 @@ void FUN_00cd9da0()
     ((TribeViews_00cd9da0*)SP::GameViewManager())->SetKinds(kinds, 1);
 }
 
+//UPG_BEGIN
+// The views below are what UpgradePlayerTribe reads of each object (made-up names).
+struct UpgradeLocomotive {                       // the placed part: creature +0xc0, tribe +0x120
+    virtual void v00(); virtual void v04(); virtual void v08(); virtual void v0c(); virtual void v10();
+    virtual void v14(); virtual void v18(); virtual void v1c(); virtual void v20(); virtual void v24();
+    virtual void v28();
+    virtual const cSPVector3& GetPosition();                    // +0x2c
+    virtual void v30(); virtual void v34();
+    virtual void SetPosition(const cSPVector3& position);       // +0x38
+    virtual void SetOrientation(const cSPQuaternion& orientation);   // +0x3c
+    virtual void v40(); virtual void v44(); virtual void v48(); virtual void v4c(); virtual void v50();
+    virtual void v54(); virtual void v58();
+    virtual cSPVector3 GetFacing();                             // +0x5c
+    virtual void v60(); virtual void v64(); virtual void v68(); virtual void v6c(); virtual void v70();
+    virtual void v74(); virtual void v78(); virtual void v7c(); virtual void v80(); virtual void v84();
+    virtual void v88(); virtual void v8c(); virtual void v90(); virtual void v94(); virtual void v98();
+    virtual void v9c(); virtual void va0(); virtual void va4(); virtual void va8(); virtual void vac();
+    virtual void vb0(); virtual void vb4(); virtual void vb8(); virtual void vbc(); virtual void vc0();
+    virtual void vc4(); virtual void vc8(); virtual void vcc(); virtual void vd0(); virtual void vd4();
+    virtual void vd8(); virtual void vdc(); virtual void ve0(); virtual void ve4(); virtual void ve8();
+    virtual void SnapToGround();                                // +0xec
+};
+struct UpgradeOrders { void* FirstPending(); };                 // 0x00bca2c0
+struct UpgradeBehaviorData { u8 mPad00[8]; Stimuli mStimuli; };
+struct UpgradeCreatureHead { virtual void h00(); u8 mPad004[0xc0 - 0x4]; };
+struct UpgradeCreatureTail {
+    u8 mPad[0xb4c - 0xc4];
+    UpgradeBehaviorData* mpBehaviorTreeData;                    // +0xb4c
+    u8 mPadb50[0xb5e - 0xb50];
+    bool mbDead;                                                // +0xb5e
+};
+struct UpgradeCreature : UpgradeCreatureHead, UpgradeLocomotive, UpgradeCreatureTail {
+    bool CanAct();                                              // 0x00c0b770
+    bool IsLeader();                                            // 0x00c232d0
+    void UpdateLocomotion(int);                                 // 0x00c14750
+};
+struct UpgradeSpatialHead { virtual void h00(); u8 mPad04[0x34 - 0x4]; };
+struct UpgradeSpatial { virtual void s00(); };
+struct UpgradeNoun : UpgradeSpatialHead, UpgradeSpatial {};
+struct UpgradeActionTarget {
+    uint32_t mData[12];
+    UpgradeActionTarget(UpgradeLocomotive* object, int trigger);    // 0x00ad7a30
+    UpgradeActionTarget(UpgradeSpatial* object, int trigger);       // 0x00ad7a30
+    ~UpgradeActionTarget();                                         // 0x00ad7ad0
+};
+struct UpgradeText {
+    uint32_t mID;
+    uint32_t mUnused;
+    uint32_t mTable;
+    UpgradeText(uint32_t table) : mID(0), mUnused(0), mTable(table) {}
+};
+struct UpgradeEvents {
+    void PostAction(uint32_t id, const UpgradeActionTarget& target);    // 0x00ae09b0
+    void ObjectMessage(uint32_t id, UpgradeText* text, int trigger);       // 0x00adde90
+};
+struct UpgradeCinematics {
+    void* Play(uint32_t id, uint32_t kind, const cSPVector3& position, const cSPVector3& facing);   // 0x00bc64a0
+    void Stop(void* effect);                                    // 0x00bc5040
+};
+template <int N>
+struct UpgradeCreatureVector {                   // eastl::fixed_vector<cCreature*, N>
+    UpgradeCreature** mpBegin;
+    UpgradeCreature** mpEnd;
+    UpgradeCreature** mpCapacity;
+    uint32_t mAllocator[2];
+    uint32_t mHeapFlag;
+    UpgradeCreature* mBuffer[N];
+    UpgradeCreatureVector() {
+        mHeapFlag = 0;
+        mpBegin = mBuffer;
+        mpEnd = mBuffer;
+        mpCapacity = mBuffer + N;
+    }
+    ~UpgradeCreatureVector() {
+        if (mpBegin && ((uint32_t*)mpBegin)[-1])
+            operator delete[](mpBegin);
+    }
+    uint32_t size() const { return (uint32_t)(mpEnd - mpBegin); }
+    UpgradeCreature*& operator[](uint32_t i) { return mpBegin[i]; }
+    __declspec(noalias) void DoInsertValue(UpgradeCreature** position, UpgradeCreature* const& value);   // 0x00b96600
+    void push_back(UpgradeCreature* const& value) {
+        if (mpEnd < mpCapacity)
+            ::new (mpEnd++) UpgradeCreature*(value);
+        else
+            DoInsertValue(mpEnd, value);
+    }
+};
+struct UpgradeMembers { UpgradeCreature** mpBegin; UpgradeCreature** mpEnd; uint32_t size() const { return (uint32_t)(mpEnd - mpBegin); } };
+struct UpgradeTribe {
+    virtual void v00(); virtual void v04(); virtual void v08(); virtual void v0c(); virtual void v10();
+    virtual void v14(); virtual void v18(); virtual void v1c(); virtual void v20(); virtual void v24();
+    virtual void v28(); virtual void v2c(); virtual void v30(); virtual void v34(); virtual void v38();
+    virtual void v3c(); virtual void v40(); virtual void v44(); virtual void v48(); virtual void v4c();
+    virtual void v50(); virtual void v54(); virtual void v58(); virtual void v5c();
+    virtual float GetRadius();                                  // +0x60
+    virtual void v64(); virtual void v68(); virtual void v6c(); virtual void v70(); virtual void v74();
+    virtual void v78(); virtual void v7c(); virtual void v80(); virtual void v84(); virtual void v88();
+    virtual void v8c();
+    virtual UpgradeMembers* GetMembers();                       // +0x90
+    virtual void v94(); virtual void v98(); virtual void v9c(); virtual void va0(); virtual void va4();
+    virtual void va8();
+    virtual UpgradeNoun* GetTotem();                            // +0xac
+    u8 mPad004[0x120 - 0x4];
+    UpgradeLocomotive mPlaced;                                  // +0x120
+    u8 mPad124[0x260 - 0x124];
+    UpgradeNoun* mpHut;                                         // +0x260
+    u8 mPad264[0x26c - 0x264];
+    void* mpUpgradeEffect;                                      // +0x26c
+    int GetTier();                                              // 0x00a1ad10
+    void SetTier(int tier);                                     // 0x00ff03b0
+    UpgradeCreature* GetChieftain();                            // 0x00c8fd30
+    UpgradeNoun* GetToolOfType(int type);                       // 0x00c8f6e0
+};
+struct UpgradeSphere {
+    u8 mPad0000[0x10f0];
+    float mLevel;                                               // +0x10f0
+    void SetFlag(uint32_t id, int value);                       // 0x00c79f00
+};
+struct UpgradeStory { u8 mPad00[0x10]; int mStage; };
+struct UpgradeUI { void SetGlobalUIVisibility(int); };          // 0x00cc93b0
+extern UpgradeStory* gUpgradeStory;                             // 0x0169b41c
+int StageForTier(int tier);                                     // 0x00c00ad0
+extern const uint32_t kDancerActions[15];                       // 0x0147779c
+
+static __forceinline float DistanceSquared(const cSPVector3& a, const cSPVector3& b)
+{
+    const float dx = a.x - b.x;
+    const float dy = a.y - b.y;
+    const float dz = a.z - b.z;
+    return dx * dx + dy * dy + dz * dz;
+}
+
 // @ 0x00cda370
 int cTribeModeStrategy_s00cd_9da0::UpgradePlayerTribe()
 {
-    void* sphere = GetCurrentTerrainSphere();
-    void* gd = SetGameDataOwner2();
-    int tier = 0;
-    int trigger = 0;
-    if (gd != 0) {
-        FUN_00a1ad10(gd);
-        uint32_t arr = 0, n = 0;
-        if (GetPropertyAsUint32Array(gd, gTribePropId, &arr, &n, 0) != 0) {
-            int target = (int)*(float*)((char*)sphere + 0x10F0);
-            int count = (int)n;
-            tier = 0;
-            for (int i = 0; i < count; ++i) {
-                if ((unsigned)target >= ((unsigned*)arr)[i]) {
+    UpgradeSphere* const sphere = (UpgradeSphere*)((SP::cTerrainEditor*)SP::NounManager())->GetCurrentTerrainSphere();
+    UpgradeTribe* const tribe = (UpgradeTribe*)SP::NounManager()->GetPlayerTribe();
+    if (tribe) {
+        int tier = tribe->GetTier();
+        uint32_t count = 0;
+        uint32_t* levels = 0;
+        if (SP::GetPropertyAsUint32Array((const SP::cPropertyList*)gPropertyList, 0x16d19c8a, count, levels)) {
+            tier = 2;
+            const uint32_t current = SseRoundToInt(sphere->mLevel);
+            for (int i = 0; i < (int)count; ++i) {
+                if (current < levels[i]) {
                     tier = i;
                     break;
                 }
             }
         }
-        FUN_00ff03b0(gd, tier);
-        trigger = ((cTriggerMgr*)SP::TribeRelationshipManager())->PostTrigger((int)"TRG_Upgrade", 1, 1, 0, 0, 0);
+        tribe->SetTier(tier);
     }
+    if (sphere && tribe) {
+        sphere->SetFlag(0x575e6e1, 1);
+        sphere->SetFlag(0x575e6e2, 1);
+        sphere->SetFlag(0x575e6e3, 1);
+    }
+    if (tribe) {
+        UpgradeCreatureVector<16> dancers;
+        UpgradeCreatureVector<16> others;
+        const cSPVector3& position = tribe->mPlaced.GetPosition();
+        const float radius = tribe->GetRadius();
+        const float radiusSquared = radius * radius;
+        UpgradeCreature* chief = tribe->GetChieftain();
+        if (chief && chief->CanAct() && !chief->mbDead && !((UpgradeOrders*)chief->mpBehaviorTreeData)->FirstPending()
+            && radiusSquared > DistanceSquared(chief->GetPosition(), position))
+            dancers.push_back(chief);
 
-    if (sphere != 0) {
-        if (gd == 0)
-            return 0;
-        ((cTerrainSphere_s00cd8070*)sphere)->FUN_00c79f00(0x575E6E1, 1);
-        ((cTerrainSphere_s00cd8070*)sphere)->FUN_00c79f00(0x575E6E2, 1);
-        ((cTerrainSphere_s00cd8070*)sphere)->FUN_00c79f00(0x575E6E3, 1);
+        UpgradeMembers* const members = tribe->GetMembers();
+        for (uint32_t i = 0, numMembers = members->size(); i < numMembers; ++i) {
+            UpgradeCreature* creature = members->mpBegin[i];
+            if (creature->CanAct() && !creature->mbDead && !creature->IsLeader()
+                && !((UpgradeOrders*)creature->mpBehaviorTreeData)->FirstPending()
+                && radiusSquared > DistanceSquared(creature->GetPosition(), position)) {
+                if (dancers.size() < 15)
+                    dancers.push_back(creature);
+                else
+                    others.push_back(creature);
+            }
+        }
+
+        const uint32_t numDancers = dancers.size();
+        uint32_t dance = 0;
+        switch (numDancers) {
+        case 2: dance = 0x3638236d; break;
+        case 3: dance = 0x56f0c80; break;
+        case 4: dance = 0xdb089aab; break;
+        case 5: dance = 0xe2771ce; break;
+        case 6: dance = 0x13af4511; break;
+        case 7: dance = 0x1b550384; break;
+        case 8: dance = 0x56e1a74f; break;
+        case 9: dance = 0x90bbc732; break;
+        case 10: dance = 0x1c1546b0; break;
+        case 11: dance = 0x11f51f5d; break;
+        case 12: dance = 0x3f16db3a; break;
+        case 13: dance = 0x4ed0917; break;
+        case 14: dance = 0xddc54b74; break;
+        case 15: dance = 0xe8e6141; break;
+        }
+        const int trigger = ((cTriggerMgr*)SP::TribeRelationshipManager())->PostTrigger((int)"TRG_Upgrade", 1, 1, 0, 0, 0);
+        if (dance) {
+            void* const effect = ((UpgradeCinematics*)SP::CinematicManager())->Play(dance, 0x1ba8b527, position, tribe->mPlaced.GetFacing());
+            if (tribe->mpUpgradeEffect)
+                ((UpgradeCinematics*)SP::CinematicManager())->Stop(tribe->mpUpgradeEffect);
+            tribe->mpUpgradeEffect = effect;
+            for (uint32_t i = 0; i < numDancers; ++i) {
+                UpgradeCreature* const dancer = dancers[i];
+                ((UpgradeEvents*)SP::TribeRelationshipManager())->PostAction(kDancerActions[i], UpgradeActionTarget((UpgradeLocomotive*)dancer, trigger));
+                uint32_t* const stimulus = (uint32_t*)dancer->mpBehaviorTreeData->mStimuli.Add(0, 0x40, 3.4028234663852886e+38f, 0);
+                stimulus[3] = 0;
+                stimulus[4] = 1;
+                stimulus[5] = 0x1ba8b527;
+            }
+        }
+
+        SP::cPlanetModel* const planet = SP::PlanetModel();
+        const uint32_t numOthers = others.size();
+        for (uint32_t i = 0; i < numOthers; ++i) {
+            UpgradeCreature* const other = others[i];
+            cSPVector3 spot = planet->MakeRandomWorldPosition(position, radius, radius * 1.5f);
+            other->SetPosition(spot);
+            other->SetOrientation(planet->BuildSurfaceOrientation(spot));
+            other->SnapToGround();
+            other->UpdateLocomotion(1);
+        }
+
+        UpgradeText text(0x934dcce7);
+        const int tier = tribe->GetTier();
+        switch (tier) {
+        case 0:
+        case 1: text.mID = 0x109; break;
+        case 2: text.mID = 0x10a; break;
+        case 3:
+        case 4: text.mID = 0x10b; break;
+        }
+        if (gUpgradeStory)
+            gUpgradeStory->mStage = StageForTier(tier);
+        ((UpgradeUI*)mpUI)->SetGlobalUIVisibility(0);
+        ((UpgradeEvents*)SP::TribeRelationshipManager())->ObjectMessage(0x37f9f487, &text, trigger);
+        ((UpgradeEvents*)SP::TribeRelationshipManager())->PostAction(0xe44aea33, UpgradeActionTarget(&tribe->mPlaced, trigger));
+        ((UpgradeEvents*)SP::TribeRelationshipManager())->PostAction(0x268ab814, UpgradeActionTarget((UpgradeSpatial*)tribe->GetTotem(), trigger));
+        ((UpgradeEvents*)SP::TribeRelationshipManager())->PostAction(0xe4206fe9, UpgradeActionTarget((UpgradeSpatial*)tribe->mpHut, trigger));
+        ((UpgradeEvents*)SP::TribeRelationshipManager())->PostAction(0xff7f9a4c, UpgradeActionTarget((UpgradeSpatial*)tribe->GetToolOfType(10), trigger));
+        return trigger;
     }
-    return trigger;
+    return 0;
 }
 
+//UPG_END
 class cGameObject;
 struct cSim_s00b4_8110 { void Fn_00b48770(cGameObject*, bool); };       // 0x00b48770
 namespace SP { bool GetPropertyAsUint32Array(const cPropertyList* list, unsigned int id, unsigned int& count, unsigned int*& values); }  // 0x006a0840
