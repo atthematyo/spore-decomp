@@ -184,6 +184,71 @@ inline void DestroyRange(T* first, T* last)
         first->~T();
 }
 
+template <typename T>
+__declspec(noinline) void SpVector<T>::resize(size_type n)
+{
+    if (n > (size_type)(this->mpEnd - this->mpBegin))
+        DoInsertValues(this->mpEnd, n - (size_type)(this->mpEnd - this->mpBegin), T());
+    else
+        erase(this->mpBegin + n, this->mpEnd);
+}
+template <typename T>
+__declspec(noinline) void SpVector<T>::DoInsertValues(T* position, size_type n, const T& value)
+{
+    if (n <= (size_type)(this->mpCapacity - this->mpEnd)) {
+        if (n > 0) {
+            const T temp = value;
+            const size_type nExtra = (size_type)(this->mpEnd - position);
+            T* const pEnd = this->mpEnd;
+            if (n < nExtra) {
+                memmove(this->mpEnd, this->mpEnd - n, n * sizeof(T));
+                this->mpEnd += n;
+                memmove(position + n, position, (nExtra - n) * sizeof(T));
+                for (T* p = position; p != position + n; ++p) *p = temp;
+            } else {
+                for (size_type i = 0; i < n - nExtra; ++i) this->mpEnd[i] = temp;
+                this->mpEnd += n - nExtra;
+                memmove(this->mpEnd, position, nExtra * sizeof(T));
+                this->mpEnd += nExtra;
+                for (T* p = position; p != pEnd; ++p) *p = temp;
+            }
+        }
+    } else {
+        const size_type nPrevSize = (size_type)(this->mpEnd - this->mpBegin);
+        const size_type nGrowSize = (nPrevSize > 0) ? (2 * nPrevSize) : 1;
+        const size_type nNewSize = (nGrowSize > (nPrevSize + n)) ? nGrowSize : (nPrevSize + n);
+        T* const pNewData = DoAllocate(nNewSize);
+        T* pNewEnd = (T*)memmove(pNewData, this->mpBegin, (char*)position - (char*)this->mpBegin) + (position - this->mpBegin);
+        for (size_type i = 0; i < n; ++i) pNewEnd[i] = value;
+        pNewEnd = (T*)memmove(pNewEnd + n, position, (char*)this->mpEnd - (char*)position) + (this->mpEnd - position);
+        if (this->mpBegin) EASTL_allocator_deallocate(this->mpBegin);
+        this->mpBegin = pNewData;
+        this->mpEnd = pNewEnd;
+        this->mpCapacity = pNewData + nNewSize;
+    }
+}
+template <typename T>
+__declspec(noinline) void SpVector<T>::DoInsertValue(T* position, const T& value)
+{
+    if (this->mpEnd != this->mpCapacity) {
+        const T temp = value;
+        memmove(position + 1, position, (char*)this->mpEnd - (char*)position);
+        *position = temp;
+        ++this->mpEnd;
+    } else {
+        const size_type nPrevSize = (size_type)(this->mpEnd - this->mpBegin);
+        const size_type nNewSize = (nPrevSize > 0) ? (2 * nPrevSize) : 1;
+        T* const pNewData = DoAllocate(nNewSize);
+        T* pNewEnd = (T*)memmove(pNewData, this->mpBegin, (char*)position - (char*)this->mpBegin) + (position - this->mpBegin);
+        *pNewEnd = value;
+        pNewEnd = (T*)memmove(pNewEnd + 1, position, (char*)this->mpEnd - (char*)position) + (this->mpEnd - position);
+        if (this->mpBegin) EASTL_allocator_deallocate(this->mpBegin);
+        this->mpBegin = pNewData;
+        this->mpEnd = pNewEnd;
+        this->mpCapacity = pNewData + nNewSize;
+    }
+}
+
 template <typename T, int N>
 class SpFixedVector : public eastl::fixed_vector<T, N, true> {
 public:
