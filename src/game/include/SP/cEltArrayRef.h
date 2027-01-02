@@ -25,7 +25,7 @@ struct cEltArrayRef {
   bool null() const { return mData == 0; }                               // dev only
   unsigned char * data();                                                // dev only
   cEltArrayRef() : mNumElts(0), mData(0), mEltSize(4), mEltStride(4) { mDataRC.mpObject = 0; } // dev only
-  cEltArrayRef(SP::cEltArrayRef const &);                                // dev only
+  cEltArrayRef(SP::cEltArrayRef const & other) : mNumElts(other.mNumElts), mData(other.mData), mEltSize(other.mEltSize), mEltStride(other.mEltStride), mDataRC(other.mDataRC) {} // dev only
   cEltArrayRef(int, void *, int, int, EA::COM::IRefCount *, bool);       // dev only
   ~cEltArrayRef() {}                                                     // dev only
   SP::cEltArrayRef & operator=(SP::cEltArrayRef const & other) { mNumElts = other.mNumElts; mData = other.mData; mEltSize = other.mEltSize; mEltStride = other.mEltStride; if (other.mDataRC.mpObject != mDataRC.mpObject) { EA::COM::IRefCount * old = mDataRC.mpObject; if (other.mDataRC.mpObject) other.mDataRC.mpObject->AddRef(); mDataRC.mpObject = other.mDataRC.mpObject; if (old) old->Release(); } return *this; } // dev only

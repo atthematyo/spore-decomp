@@ -30,6 +30,11 @@
         "decl": "SP::cEltArrayRef & operator=(SP::cEltArrayRef const &)",
         "replace": "SP::cEltArrayRef & operator=(SP::cEltArrayRef const & other) { mNumElts = other.mNumElts; mData = other.mData; mEltSize = other.mEltSize; mEltStride = other.mEltStride; if (other.mDataRC.mpObject != mDataRC.mpObject) { EA::COM::IRefCount * old = mDataRC.mpObject; if (other.mDataRC.mpObject) other.mDataRC.mpObject->AddRef(); mDataRC.mpObject = other.mDataRC.mpObject; if (old) old->Release(); } return *this; }",
         "evidence": "retail inlines it: 0x0072c270 copies +0, +4 and the words at +8 and +0xa from the source array ref and, when the source owner at +0xc is set, takes a reference through its slot 0 (AddRef) and stores it, with no call (the release of the old owner folds away there: the target was just constructed with none)"
+      },
+      {
+        "decl": "cEltArrayRef(SP::cEltArrayRef const &)",
+        "replace": "cEltArrayRef(SP::cEltArrayRef const & other) : mNumElts(other.mNumElts), mData(other.mData), mEltSize(other.mEltSize), mEltStride(other.mEltStride), mDataRC(other.mDataRC) {}",
+        "evidence": "retail inlines it: 0x006e09d0 (SPGraphicsChartPacker, the chart rectangle packer) copies +4 and the word at +0xa of a mesh's element array into a stack array ref, takes a reference on the owner at +0xc through its slot 0 when it is set and releases it through slot 1 after the vertex loop, with no constructor call"
       }
     ],
     "evidence": "declaration overrides only; layout is the PDB layout. The destructor and operator= call the owner's AddRef and Release, so the header includes EA/COM/IRefCount.h by hand: the generator only forward-declares the pointee of an AutoRefCount member and has no key for an extra include, so a regenerate drops that line until it learns one"
