@@ -843,7 +843,7 @@ public:
 
     __forceinline void RefreshCityStatistics(cCommunityEditor* pEditor) { int edx; FUN_00bf3b50((int)this, edx, (int)pEditor); }   // 0x00bf3b50
     void ReduceCitiesOnPlanet(cCity_s00bf_4170* pCity);                        // 0x00bf4370
-    void DetachCity(cCity_s00bf_4170* pCity, int bRemoving);                   // 0x00bf45f0
+    void DetachCity(SP::cCity* pCity, bool bRemoving);                         // 0x00bf45f0
     void NotifySubEditor(cCommunityEditor* pSub);                    // 0x00bf49e0
     void CreateVehicleFromModelType(cCity_s00bf_4170* pCity, const Vec3_s00bf_4170* pPosition);  // 0x00bf4b10
     void RemoveAllCities(cCity_s00bf_4170* pCity);                             // 0x00bf4e50
@@ -4131,111 +4131,229 @@ void cCommunityEditor::ReduceCitiesOnPlanet(cCity_s00bf_4170* pNewCity)
         mMaxCityCount = (int)pSelf->mCities.size();
 }
 
-// @ 0x00bf45f0
-void cCommunityEditor::DetachCity(cCity_s00bf_4170* pCity, int bRemoving)
+// ---- 0x00bf45f0: what a civilization touches when it loses a city
+namespace CityLoss {
+typedef EA::AutoRefCount<SP::cCity> CityRef;
+// The civilization's city list (an eastl vector of counted pointers).
+struct CityVector {
+    CityRef* mpBegin;
+    CityRef* mpEnd;
+    CityRef* mpCapacity;
+    CityRef* erase(CityRef* first, CityRef* last);                                                  // 0x00e25bd0
+    bool empty() const { return mpBegin == mpEnd; }
+    int size() const { return (int)(mpEnd - mpBegin); }
+};
+__declspec(noalias) CityRef* __cdecl RemoveCopy(CityRef* first, CityRef* last, CityRef* result, SP::cCity* const& value);   // 0x00b6f4f0
+// eastl::remove: the first match is searched here, the rest is moved down out of line.
+inline CityRef* Remove(CityRef* first, CityRef* last, SP::cCity* const& value)
 {
-    if (this != nullptr)
-        AddRef();
+    while (first != last && !(first->mpObject == value))
+        ++first;
+    if (first != last) {
+        CityRef* next = first;
+        return RemoveCopy(++next, last, first, value);
+    }
+    return first;
+}
+// The map from a city to its distance (an eastl map; the tree functions are shared).
+struct DistanceNode {
+    DistanceNode* mpRight;
+    DistanceNode* mpLeft;
+    DistanceNode* mpParent;
+    int           mColor;
+    CityRef       mKey;                                                                             // +0x10
+    float         mDistance;
+};
+DistanceNode* __cdecl TreeIncrement(DistanceNode* node);                                            // 0x00921580
+void __cdecl TreeErase(DistanceNode* node, DistanceNode* anchor);                                   // 0x00921880
+struct DistanceMap {
+    struct iterator {
+        DistanceNode* mpNode;
+        iterator(DistanceNode* node) : mpNode(node) {}
+    };
+    int           mCompare;
+    DistanceNode* mAnchor[4];                                                                       // +0x04
+    int           mnSize;                                                                           // +0x14
+    iterator find(const CityRef& key);                                                              // 0x00e5c780
+    DistanceNode* end() { return (DistanceNode*)&mAnchor; }
+    void erase(DistanceNode* node)
+    {
+        --mnSize;
+        TreeIncrement(node);
+        TreeErase(node, (DistanceNode*)&mAnchor);
+        node->mKey.~CityRef();
+        operator delete[](node);
+    }
+};
+// A vehicle: the part the behavior manager knows it by lies at +0x5d0.
+struct VehicleHead {
+    virtual int AddRef();
+    virtual int Release();
+    char mPad004[0x5d0 - 4];
+};
+struct VehicleAgent {
+    int mPad000;
+};
+struct Vehicle : VehicleHead, VehicleAgent {};
+typedef EA::AutoRefCount<Vehicle> VehicleRef;
+struct VehicleVector {
+    VehicleRef* mpBegin;
+    VehicleRef* mpEnd;
+    bool empty() const { return mpBegin == mpEnd; }
+    VehicleRef& back() { return mpEnd[-1]; }
+};
+struct BehaviorManager {
+    virtual void v00(); virtual void v04(); virtual void v08(); virtual void v0c(); virtual void v10();
+    virtual void v14(); virtual void v18(); virtual void v1c(); virtual void v20(); virtual void v24();
+    virtual void v28(); virtual void v2c(); virtual void v30(); virtual void v34(); virtual void v38();
+    virtual void Remove(VehicleAgent* agent);                                                       // +0x3c
+};
+BehaviorManager* GetBehaviorManager();                                                              // 0x00b3d260
+struct EventLog {
+    void RemoveEvents(int eventID, int unused, unsigned politicalID);                               // 0x00dd7620
+};
+EventLog* GetEventLog();                                                                            // 0x00b3d3e0
+struct Civilization {
+    void FUN_00bf23d0();                                                                            // 0x00bf23d0
+    void RemoveVehicle(Vehicle* vehicle);                                                           // 0x00bf3b50
+};
+void __cdecl FUN_00ba5a60(SP::cCivilization* civilization, int value);                              // 0x00ba5a60
+void __cdecl StopOrdersAgainst(SP::cCivilization* civilization, SP::cCity* city);                   // 0x00be45b0
+// The civilizations an active planet lists.
+struct PlanetCivilization {
+    unsigned GetPoliticalID();                                                                      // 0x00ff0420
+};
+struct PlanetCivilizations {
+    int GetCount();                                                                                 // 0x00c710c0
+    PlanetCivilization* Get(int index);                                                             // 0x00c71030
+    void Remove(int index);                                                                         // 0x00c71150
+};
+struct GlobalCivUI {
+    void EliminateCivCommRelPanel(SP::cCivilization* civilization);                                 // 0x00e052d0
+};
+// The message a civilization posts when it is gone: five two-word slots, the id behind them.
+struct MessageData {
+    int      mnRefCount;                                                                            // +0x04
+    uint32_t mValues[10];                                                                           // +0x08
+    uint32_t mId;                                                                                   // +0x30
+    uint32_t mPad34;
+    MessageData(uint32_t id) : mId(id) {}
+};
+struct MessageBase : MessageData {
+    virtual void v0();
+    virtual void AddRef() = 0;
+    virtual void Release() = 0;
+    MessageBase(uint32_t id) : MessageData(id) { _InterlockedExchange((volatile long*)&mnRefCount, 0); }
+};
+struct Message : MessageBase {
+    uint32_t mRCFlags;                                                                              // +0x38
+    uint32_t mPad3c;
+    Message(uint32_t id) : MessageBase(id), mRCFlags(0) {}
+    ~Message();                                                                                     // 0x00421cf0
+    virtual void AddRef();
+    virtual void Release();
+};
+struct MessageServer {
+    virtual void v00(); virtual void v04(); virtual void v08(); virtual void v0c(); virtual void v10();
+    virtual void Send(uint32_t id, Message* message, int flags);                                    // +0x14
+};
+MessageServer* GetMessageServer();                                                                  // 0x0067dcc0
+}  // namespace CityLoss
 
-    if (pCity == nullptr) {
-        Release();
+// A city leaves this civilization. Its expansion and attack marks are dropped, and in the civilization game the
+// loss of the last but one city clears the five strategy events and announces the city. With no city left the
+// vehicles go and, unless the player owns it, the civilization itself is removed from the planet and the game.
+// @ 0x00bf45f0
+void cCommunityEditor::DetachCity(SP::cCity* pLostCity, bool bRemoving)
+{
+    using namespace CityLoss;
+    SP::cCivilization* const pSelf = (SP::cCivilization*)this;
+    if (this)
+        pSelf->AddRef();
+    SP::cCity* const pCity = pLostCity;
+    if (!pCity) {
+        if (this)
+            pSelf->Release();
         return;
     }
 
-    if (mpTrackedRefA == pCity) {
-        IRefCounted* pOld = mpTrackedRefA;
-        mpTrackedRefA = nullptr;
-        pOld->Release();
-    }
-    if (mpTrackedRefB == pCity) {
-        IRefCounted* pOld = mpTrackedRefB;
-        mpTrackedRefB = nullptr;
-        pOld->Release();
-    }
-    if (mpTrackedRefC == pCity) {
-        IRefCounted* pOld = mpTrackedRefC;
-        mpTrackedRefC = nullptr;
-        pOld->Release();
-    }
+    if (pSelf->mMilitaryExpansionCity.mpObject == pCity)
+        pSelf->mMilitaryExpansionCity.Reset();
+    if (pSelf->mReligiousExpansionCity.mpObject == pCity)
+        pSelf->mReligiousExpansionCity.Reset();
+    if (pSelf->mDiploAttackCity.mpObject == pCity)
+        pSelf->mDiploAttackCity.Reset();
 
-    if (GetCurrentGameMode_s00bf_4170() == &gGameModeCivilization && bRemoving == 0 &&
-        (mpCitiesEnd - mpCitiesBegin) == 1) {
-        static const int sEventIds[5] = {0, 0, 0, 0, 0};
-        for (int i = 0; i < 5; ++i) {
-            uint32_t nId = (uint32_t)sEventIds[i];
-            uint32_t nTag = (uint32_t)(intptr_t)this->Query((void*)0x4c);
-            EventLog((int)nId, 0, (int)nTag)->RemoveAllEventsOfSameType((int)nId);
+    CityVector& cities = (CityVector&)pSelf->mCities;
+    if (SP::GetCurrentGameMode() == SP::kCivMode && !bRemoving && cities.size() == 1) {
+        for (int i = 0; i < 5; ++i)
+            GetEventLog()->RemoveEvents(gStrategyTable[i], 0, pSelf->GetPoliticalID());
+        if (!pSelf->mIsNeutral) {
+            Color4 color;
+            color.r = pSelf->mPrimaryColor.x;
+            color.g = pSelf->mPrimaryColor.y;
+            color.b = pSelf->mPrimaryColor.z;
+            color.a = 1.0f;
+            typedef int (__thiscall *ApplyStrategy)(void*, SP::cCivilization*, unsigned, unsigned, const cSPVector3&, Color4*, int, int);
+            reinterpret_cast<ApplyStrategy>(&mig_cf_90a0::FUN_00cf90a0)(
+                SP::CivModeStrategy(), pSelf, 0x89571a0b, 0xaa9a8ed7, pCity->GetPosition(), &color, 0, 0);
         }
     }
 
-    cCity_s00bf_4170** pSlot = mpCitiesBegin;
-    while (pSlot != mpCitiesEnd && *pSlot != pCity)
-        ++pSlot;
-    if (pSlot != mpCitiesEnd) {
-        for (cCity_s00bf_4170** pCur = pSlot; pCur + 1 != mpCitiesEnd; ++pCur)
-            *pCur = pCur[1];
-        --mpCitiesEnd;
-    }
+    CityRef* const last = cities.mpEnd;
+    cities.erase(Remove(cities.mpBegin, last, pLostCity), last);
+    ((cSPPlanetNoun*)pCity)->SetLog(0);
+    DistanceMap& distances = (DistanceMap&)pSelf->mDistanceToCityMap;
+    DistanceMap::iterator found = distances.find(CityRef(pCity));
+    if (found.mpNode != distances.end())
+        distances.erase(found.mpNode);
 
-    ReduceCitiesForPlanet(this);
-
-    CityAddRef(pCity);
-    const void* pKey = (const void*)pCity;
-    (void)pKey;
-    CityRelease(pCity);
-
-    if (mpCitiesBegin == mpCitiesEnd && GetCurrentGameMode_s00bf_4170() != &gGameModeSpace)
-        ((SP::cCivilization*)this)->UpdateSuperweaponCapability();
-
-    if (mpCitiesBegin == mpCitiesEnd && mpTrackedRefC != nullptr)
-        CompanionReleaseContents(mpTrackedRefC);
+    if (cities.empty() && SP::GetCurrentGameMode() != SP::kSpaceMode)
+        FUN_00ba5a60(pSelf, 6);
+    if (cities.empty() && pSelf->mCityMusic.mpObject)
+        pSelf->mCityMusic->Stop();
     else
-        RefreshCityBadges();
+        UpdateCityMusicPosition(this);
 
-    if (bRemoving == 0) {
-        if (mpCitiesBegin != mpCitiesEnd)
-            RefreshCityStatistics(this);
-
-        RecomputeCommunityScore(this);
-        if (mpCitiesBegin == mpCitiesEnd && mpRemovedBegin != mpRemovedEnd) {
-            while (mpRemovedBegin != mpRemovedEnd) {
-                void* pNoun = mpRemovedEnd[-1];
-                void* pTarget = nullptr;
-                if (pNoun != nullptr) {
-                    ((IRefCounted*)pNoun)->AddRef();
-                    pTarget = (uint8_t*)pNoun + 0x5d0;
-                }
-                BehaviorManager()->AddRemoveObject(pTarget);
-                RefreshCityStatistics((cCommunityEditor*)pNoun);
-                NounManager_s00bf_4170()->RemoveNoun(pTarget);
-                if (pNoun != nullptr)
-                    ((IRefCounted*)pNoun)->Release();
+    if (!bRemoving) {
+        if (!cities.empty())
+            ((Civilization*)this)->FUN_00bf23d0();
+        if (cities.empty()) {
+            StopOrdersAgainst(pSelf, 0);
+            VehicleVector& vehicles = (VehicleVector&)pSelf->mVehicles;
+            while (!vehicles.empty()) {
+                VehicleRef vehicle(vehicles.back());
+                GetBehaviorManager()->Remove(vehicle.mpObject);
+                ((Civilization*)this)->RemoveVehicle(vehicle.mpObject);
+                SP::NounManager()->RemoveNoun((SP::cGameData*)vehicle.mpObject);
             }
         }
+        if (cities.empty() && !pSelf->mIsPlayerOwned) {
+            Simulator::cCivModeStrategy* const pStrategy = (Simulator::cCivModeStrategy*)SP::CivModeStrategy();
+            Simulator::cCityDisplayStrategy* pDisplay;
+            if (pStrategy && (pDisplay = pStrategy->FUN_00cf7500()) != 0)
+                ((GlobalCivUI*)pDisplay->mpGlobalCivUI)->EliminateCivCommRelPanel(pSelf);
 
-        if (mpCitiesBegin == mpCitiesEnd && mBadgeToasterShown == 0) {
-            ((C_00cf7510*)SP::CivModeStrategy())->FUN_00cf7510();
-            UpdateCommunityCamera(this);
-
-            if (GetCurrentGameMode_s00bf_4170() == &gGameModeSpace) {
-                int nCount = GetCityHallIcon();
+            if (SP::GetCurrentGameMode() == SP::kSpaceMode) {
+                PlanetCivilizations* const pPlanet = (PlanetCivilizations*)SP::GetActivePlanet();
+                const int nCount = pPlanet->GetCount();
                 for (int i = 0; i < nCount; ++i) {
-                    void* pNode = GetCityHallEntry(i);
-                    void* pParent = GetNodeParent(pNode);
-                    if (pParent == this->Query((void*)0x4c)) {
-                        RemoveCityHallEntry(i);
+                    if (pPlanet->Get(i)->GetPoliticalID() == pSelf->GetPoliticalID()) {
+                        pPlanet->Remove(i);
                         break;
                     }
                 }
             }
 
-            uint32_t msgId = 0x4b33710;
-            MessageServerPost(msgId, this);
-            NounManager_s00bf_4170()->RemoveNoun(this);
+            {
+                Message message(0x4b33710);
+                message.mValues[0] = (uint32_t)this;
+                GetMessageServer()->Send(message.mId, &message, 0);
+            }
+            SP::NounManager()->RemoveNoun((SP::cGameData*)pSelf);
         }
     }
-
-    Release();
+    pSelf->Release();
 }
 
 // 0x00bf49e0: not byte-exact; the byte-exact version is the lifted one in match/slices/s00bf49e0/s00bf49e0.cpp
@@ -4248,7 +4366,7 @@ void cCommunityEditor::NotifySubEditor(cCommunityEditor* pSub)
         u8 bFlag = 0;
         if (GetCurrentGameMode_s00bf_4170() == &gGameModeSpace)
             bFlag = IsSpaceLevelReady(SP::SpaceGameGet()) & 1;
-        this->DetachCity((cCity_s00bf_4170*)pCity, bFlag);
+        this->DetachCity((SP::cCity*)pCity, bFlag != 0);
         return;
     }
     cCommunityEditor* pOther = (cCommunityEditor*)pSub->Query((void*)0x137e8e0);
