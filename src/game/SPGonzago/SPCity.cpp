@@ -19590,7 +19590,6 @@ typedef eastl::vector<Vehicle_s00be45b0*, eastl::sp_vector_allocator> Vehicles_s
 // The lookup callbacks of the building list; the linker folded them with those of the other noun lists.
 Simulator::tGameDataVectorT* CreateBuildingVector() throw(...);   // 0x00cd7d10
 extern "C" void ClearBuildingVector() throw(...);                 // 0x00d3d420
-extern "C" void IsBuildingNoun() throw(...);                      // 0x00b1e500
 
 struct SubsystemRef_s00be45b0 { ISubsystemRef_s00be45b0* mpObject; };
 // The local list of counted references (an eastl vector with the game's allocator).
@@ -19624,9 +19623,9 @@ struct SubsystemRefs_s00be45b0 {
 // @ 0x00be45b0
 extern "C" void FUN_00be45b0(SP::cCivilization* civFilter, int ownerFilter) throw(...)
 {
-  Buildings_s00be45b0& list = (Buildings_s00be45b0&)NounsOf(SP::NounManager())->GetGameDataVector(
+  Buildings_s00be45b0& list = (Buildings_s00be45b0&)SP::NounManager()->GetGameDataVector(
       (tMakeDataVector)&CreateBuildingVector, (tDataVectorFn)&ClearBuildingVector,
-      (tDataVectorAddFn)&FUN_00be2e60, (tNounFilterFn)&IsBuildingNoun, 0x24270c5)->mObjects;
+      (tDataVectorAddFn)&FUN_00be2e60, (tNounFilterFn)&FUN_00b1e500, 0x24270c5)->mObjects;
   SubsystemRefs_s00be45b0 vec;
   vec.mpBegin = 0;
   vec.mpEnd = 0;
