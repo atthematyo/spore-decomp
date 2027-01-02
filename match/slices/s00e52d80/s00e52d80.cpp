@@ -172,18 +172,31 @@ void FUN_00e53340() {
 }
 
 struct CellModeScreen { void Close(); }; // 0x00e19010
+static inline bool Blink17(float& t) {
+  while (t > 30.0f) t -= 30.0f;
+  bool r = false;
+  if (t < 10.0f) r = true;
+  return r;
+}
+static inline bool Advance17(float& t, float dt) {
+  t = dt + t;
+  return Blink17(t);
+}
+static void Show7c(void* w, bool v) {
+  (*(void(__thiscall**)(void*, int, bool))((char*)Vt(w) + 0x7c))(w, 1, v);
+}
 // @ 0x00e52d80
 void FUN_00e52d80(float dt) {
   if (CellGame17()->mTime_51d0 > 0.0f) CellGame17()->mTime_51d0 -= dt;
   if (CellGame17()->mTime_51cc > 0.0f) CellGame17()->mTime_51cc -= dt;
-  char byteA = (CellGame17()->mTime_51cc <= 0.0f) && (CellGame17()->mpSlotData_5190->mField_69 != 0);
+  bool byteA = (CellGame17()->mTime_51cc > 0.0f) ? false : (CellGame17()->mpSlotData_5190->mField_69 != 0);
   bool eq1000 = (CellGame17()->mpSlotData_5190->mField_1c == 1000);
 
-  Vis7c(FindWin(0x44837c0), byteA);
-  Vis7c(FindWin(0x6455c5e), eq1000);
-  Vis7c(FindWin(0x652a628), eq1000);
-  Vis7c(FindWin(0x44827b8), !eq1000);
-  Vis7c(FindWin(0x4001120), byteA);
+  Show7c(FindWin(0x44837c0), byteA);
+  Show7c(FindWin(0x6455c5e), eq1000);
+  Show7c(FindWin(0x652a628), eq1000);
+  Show7c(FindWin(0x44827b8), !eq1000);
+  Show7c(FindWin(0x4001120), byteA);
 
   int layer;
   { cGuard17 g; layer = static_cast<const SP::cCellGlobals*>(FUN_00e4ce40(&g))->tutorialMethod; }
@@ -192,34 +205,28 @@ void FUN_00e52d80(float dt) {
     if (layer != 2) return;
   }
 
-  char uA = FUN_00e52c70();
-  char cB = FUN_00e52cd0();
-  Vis7c(FindWin(0x5af4ae0), uA);
+  bool uA = ((bool(__cdecl*)())FUN_00e52c70)();
+  bool cB = ((bool(__cdecl*)())FUN_00e52cd0)();
+  Show7c(FindWin(0x5af4ae0), uA);
 
-  int visA = 0;
-  if (cB) {
-    cCellGfx17* gp = CellGfx17();
-    gp->mField_940 += dt;
-    while (gp->mField_940 > 30.0f) gp->mField_940 -= 30.0f;
-    visA = (gp->mField_940 < 10.0f);
-  }
-  Vis7c(FindWin(0x5af4ae1), visA);
+  bool visA = cB && Advance17(CellGfx17()->mField_940, dt);
+  Show7c(FindWin(0x5af4ae1), visA);
 
   void* cm = SP_ConfigManager();
-  int cfg = (*(int(__thiscall**)(void*, int))((char*)Vt(cm) + 0x30))(cm, 0x4ea96cb);
-  bool bVar1 = false;
-  if (cfg > 0) {
-    if (CellGame17()->mpSlotData_5190->mField_1c == 1000 && CellGame17()->mField_51dc == 0) {
-      bVar1 = true;
-      if (CellGfx17()->mField_938 == 0) CellGfx17()->mField_93c += dt;
-    }
+  unsigned cfg = (*(unsigned(__thiscall**)(void*, int))((char*)Vt(cm) + 0x30))(cm, 0x4ea96cb);
+  bool bVar1;
+  if (!(cfg > 0)) bVar1 = false;
+  else if (CellGame17()->mpSlotData_5190->mField_1c != 1000) bVar1 = false;
+  else if (CellGame17()->mField_51dc != 0) bVar1 = false;
+  else {
+    bVar1 = true;
+    if (CellGfx17()->mField_938 == 0) CellGfx17()->mField_93c += dt;
   }
-  cCellGfx17* gq = CellGfx17();
-  while (gq->mField_93c > 30.0f) gq->mField_93c -= 30.0f;
-  bool visB = (gq->mField_93c < 10.0f);
-  int vis2 = (bVar1 && CellGfx17()->mField_938 == 0 && visB) ? 1 : 0;
-  Vis7c(FindWin(0x5af4ae2), vis2);
+  bool visB = Blink17(CellGfx17()->mField_93c);
+  bool vis2 = bVar1 && CellGfx17()->mField_938 == 0 && visB;
+  Show7c(FindWin(0x5af4ae2), vis2);
 }
+
 
 // --- equivalence checker address annotations
 
