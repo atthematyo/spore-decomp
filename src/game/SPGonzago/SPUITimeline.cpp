@@ -3192,64 +3192,55 @@ double SP::cSPUITimeline::FUN_00e37b40(TimelineNode* n, float a, int b)
 }
 
 // @ 0x00e37be0
+// Draft, 99% (13 lines off, all in the point argument of WindowToScreen and the registers that follow from it).
+// Retail loads the node's +0x74 and +0xf8, then the virtual function, and only then adds and reads +0xfc; no
+// spelling tried so far gives that order.  The float-copy rectangle below stands in for EA::RectT<float>, whose
+// real constructors (empty default, float-wise copy) the header does not have yet.
+struct AreaCopy_s00e3_7be0 {
+    float mLeft, mTop, mRight, mBottom;
+    AreaCopy_s00e3_7be0() {}
+    AreaCopy_s00e3_7be0(const AreaCopy_s00e3_7be0& o) : mLeft(o.mLeft), mTop(o.mTop), mRight(o.mRight), mBottom(o.mBottom) {}
+};
 void SP::cSPUITimeline::FUN_00e37be0()
 {
-    IWindow* w3c = mpWin3c;
-    float lx = 0.0f, lz = 0.0f;
-    if (w3c != 0) {
-        Rect* r = (Rect*)((const Rect* (__thiscall*)(void*))(*(void***)w3c)[0x38 / 4])(w3c);
-        lx = r->left;
-        lz = r->right;
-    }
+    typedef eastl::vector<TimelineNode*> NodeVector;
+    EA::UTFWin::IWindow* const pClip = (EA::UTFWin::IWindow*)mpWin3c;
+    const AreaCopy_s00e3_7be0 clipArea = pClip ? (const AreaCopy_s00e3_7be0&)pClip->GetPhysicalArea() : AreaCopy_s00e3_7be0();
 
-    IWindow* w60 = mpWin60;
-    if (w60 == 0 || mnState1c8 == 0 || mb371 != 0)
-        return;
+    EA::UTFWin::IWindow* const pStrip = (EA::UTFWin::IWindow*)mpWin60;
+    if (pStrip && mnState1c8 != 0 && !mb371) {
+        const EA::RectT<float>& stripArea = pStrip->GetPhysicalArea();
+        const float fStripWidth = stripArea.mRight - stripArea.mLeft;
 
-    Rect* r60 = (Rect*)((const Rect* (__thiscall*)(void*))(*(void***)w60)[0x38 / 4])(w60);
-    float f1 = r60->right;
-    float f2 = r60->left;
-
-    int n = (int)(mpNodesEnd - mpNodesBegin);
-    TimelineNode* found = 0;
-    if (n >= 2) {
-        for (int i = n - 2; i >= 0; --i) {
-            TimelineNode* node = mpNodesBegin[i];
-            if (node->fF0 != 0) {
-                found = node;
-                break;
+        // The last node before the final one that is in use.
+        TimelineNode* pNode = 0;
+        if (((NodeVector*)&mpNodesBegin)->size() >= 2) {
+            for (int i = (int)((NodeVector*)&mpNodesBegin)->size() - 2; i >= 0; --i) {
+                if ((*(NodeVector*)&mpNodesBegin)[i]->fF0 != 0) {
+                    pNode = (*(NodeVector*)&mpNodesBegin)[i];
+                    break;
+                }
             }
         }
-    }
 
-    float f9 = 0.0f;
-    if (found != 0 && found->p1c != 0) {
-        Point pt;
-        pt.x = found->fF8 + found->m74.f;
-        pt.y = found->fFC;
-        typedef Point (__thiscall* PFn)(void*, Point);
-        Point res = ((PFn)(*(void***)found->p1c)[0xc0 / 4])(found->p1c, pt);
-        f9 = res.x;
-    }
+        float fX = 0.0f;
+        if (pNode && pNode->p1c) {
+            EA::UTFWin::IWindow* const pNodeWindow = (EA::UTFWin::IWindow*)pNode->p1c;
+            EA::Point2DT<float> pt(pNode->fF8, pNode->fFC);
+            pt.x += pNode->m74.f;
+            fX = pNodeWindow->WindowToScreen(pt).x;
+        }
 
-    float f84 = mf84;
-    float f78 = mf78;
-    float f80 = mf80;
-    mb248 = 0;
-
-    typedef void (__thiscall* Fn)(void*, float, float);
-    Fn fn = (Fn)(*(void***)w60)[0x70 / 4];
-
-    if (f9 < f78) {
-        fn(w60, f80, f84);
-        mb248 = 1;
-        return;
+        mb248 = 0;
+        if (fX < mf78) {
+            ((EA::UTFWin::IWindow*)mpWin60)->SetPhysicalPosition(mf80, mf84);
+            mb248 = 1;
+        } else if (fX >= clipArea.mRight - clipArea.mLeft) {
+            ((EA::UTFWin::IWindow*)mpWin60)->SetPhysicalPosition(mf80 + fStripWidth, mf84);
+        } else {
+            ((EA::UTFWin::IWindow*)mpWin60)->SetPhysicalPosition(mf80 + (fX - mf78), mf84);
+        }
     }
-    if ((lz - lx) <= f9) {
-        fn(w60, f80 + (f1 - f2), f84);
-        return;
-    }
-    fn(w60, f80 + (f9 - f78), f84);
 }
 
 // @ 0x00e37d70
