@@ -5398,6 +5398,11 @@ inline RwVector3 operator-(const RwVector3& a, const RwVector3& b)
     return result;
 }
 inline cSPVector3 operator*(const RwVector3& a, const float& s) { return cSPVector3(a.x * s, a.y * s, a.z * s); }
+inline cSPVector3 Divided(const RwVector3& a, float s)
+{
+    const float inverse = 1.0f / s;
+    return cSPVector3(a.x * inverse, a.y * inverse, a.z * inverse);
+}
 inline cSPVector3 Cross(const RwVector3& a, const RwVector3& b)
 {
     return cSPVector3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
@@ -5405,6 +5410,12 @@ inline cSPVector3 Cross(const RwVector3& a, const RwVector3& b)
 inline float SquaredLength(const RwVector3& v) { return v.z * v.z + v.y * v.y + v.x * v.x; }
 inline float Dot(const RwVector3& a, const RwVector3& b) { return a.z * b.z + a.y * b.y + a.x * b.x; }
 inline float Length(const RwVector3& v) { return sqrtf(v.z * v.z + v.y * v.y + v.x * v.x); }
+inline cSPVector3 PerpendicularPart(const RwVector3& v, const RwVector3& axis)
+{
+    const float along = Dot(v, axis);
+    cSPVector3 result = v - axis * along;
+    return result;
+}
 }  // namespace ranged_attack_vectors
 struct BoundingBox {
     cSPVector3 mMin;
@@ -5666,8 +5677,7 @@ void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
 
                 cSPVector3 delta = aim - attack->mPosition;
                 float len = Length(delta) + 1e-8f;
-                float inverse = 1.0f / len;
-                cSPVector3 dir = delta * inverse;
+                cSPVector3 dir = Divided(delta, len);
                 cCreatureAbility_s00c1_2640* ability = GetAbility(attack->mAttackIndex);
                 float step = Min(ability->mSpeed * deltaTime, len);
                 attack->mDistanceTraveled += step;
@@ -5677,12 +5687,14 @@ void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
                     // ballistic step under planet gravity
                     cSPVector3 up = normalized_safe(attack->mPosition);
                     float g = (((gravity * deltaTime)));
-                    attack->mVelocity = attack->mVelocity + up * g;
+                    cSPVector3* velocity = &attack->mVelocity;
+                    *velocity = *velocity + up * g;
                     newPos = attack->mVelocity * deltaTime + attack->mPosition;
                     attack->mbHoming = SquaredLength(newPos) < SquaredLength(aim);
                 }
                 if (attack->mbHoming) {
-                    newPos = dir * step + attack->GetTrailPosition();
+                    cSPVector3 from = attack->GetTrailPosition();
+                    newPos = dir * step + from;
                 }
                 if (attack->mpTrailEffect) {
                     Transform_s00c1_2640 t;
@@ -5702,10 +5714,8 @@ void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
                     // cylinder test around the target's up axis
                     cSPVector3 rotated;
                     cSPVector3 axis = *RotateVector_s00c1_2640(&rotated, kUpAxis, targetSpatial->GetOrientation());
-                    const cSPVector3& targetPos = targetSpatial->GetPosition();
-                    cSPVector3 rel = newPos - targetPos;
-                    float along = Dot(rel, axis);
-                    cSPVector3 perp = rel - axis * along;
+                    cSPVector3 rel = newPos - targetSpatial->GetPosition();
+                    cSPVector3 perp = PerpendicularPart(rel, axis);
                     float radius = targetSpatial->GetFootprintRadius() * boxScale;
                     if (SquaredLength(perp) <= radius * radius) {
                         attack->mState = 2;
