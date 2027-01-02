@@ -4966,7 +4966,10 @@ struct cParticlesDescription_s00f7_9bb0        // older layout of the descriptio
     float    mRotationVary;         // +0xcc
     uint32_t mPadd0[6];
     float    mColorVary[3];         // +0xe8
-    uint32_t mPadf4[16];
+    uint32_t mPadf4[15];
+    uint8_t  mPad130;
+    uint8_t  mRangeChannel;         // +0x131 (name guessed): which channel float parameter 0x10 addresses
+    uint16_t mPad132;
     uint16_t mPad134;
     uint8_t  mFrameStride;          // +0x136 (name guessed)
     uint8_t  mFrameRandom;          // +0x137 (name guessed)
@@ -7072,6 +7075,36 @@ struct EffectParticleList {    // the particles of one effect; an empty list poi
     EffectParticleList* mpPrev;    // +0x04
     EffectParticleList() { mpPrev = this; mpNext = this; }
     ~EffectParticleList() { ((eastl::StoredList_00a66170*)this)->~StoredList_00a66170(); }
+
+    typedef EA::Swarm::cParticle_s00f7_9bb0 Particle;
+    // eastl's iterator, passed and returned by value
+    struct iterator {
+        Particle* mpNode;
+        iterator(Particle* p) : mpNode(p) {}
+        iterator(const iterator& x) : mpNode(x.mpNode) {}
+    };
+    Particle* begin() { return (Particle*)mpNext; }
+    void push_back(Particle* p)
+    {
+        EffectParticleList* node = (EffectParticleList*)p;
+        node->mpPrev = mpPrev;
+        node->mpNext = this;
+        mpPrev = node;
+        node->mpPrev->mpNext = node;
+    }
+    // Takes a particle out of its list and clears its links; gives back the one after it.
+    static Particle* remove(Particle* p)
+    {
+        EffectParticleList* node = (EffectParticleList*)p;
+        EffectParticleList* prev = node->mpPrev;
+        EffectParticleList* next = node->mpNext;
+        prev->mpNext = next;
+        next->mpPrev = prev;
+        node->mpNext = 0;
+        node->mpPrev = 0;
+        return (Particle*)next;
+    }
+    iterator erase(iterator i);   // 0x00aa8ea0
 };
 struct EffectRange {
     float mMin;                // +0x00
@@ -7111,6 +7144,20 @@ public:
     virtual void StreamTextureParticles(EA::Swarm::cITextureParticleRenderer* pRenderer);
     virtual void StreamModelParticles(EA::Swarm::cIModelParticleRenderer* pRenderer);
     virtual void Init(EA::Swarm::cIEffectsWorld* pWorld, EA::Swarm::cIEffectsManager* pManager, EA::Swarm::cEffectParams* pParams);
+    virtual bool SetFloatParams(int type, const float* params, int count);                      // 0x00f7b520
+
+    EA::Swarm::cParticle_s00f7_9bb0* AllocParticle();                   // 0x00f75fc0
+    void AddParticle(EA::Swarm::cParticle_s00f7_9bb0* particle)         // 0x00f58620
+    {
+        mParticles.push_back(particle);
+        mParticleCount++;
+    }
+    // Counts an unlinked particle out and hands it on (to the chained effect or back to the pool).
+    void RemoveParticle(EA::Swarm::cParticle_s00f7_9bb0* particle)
+    {
+        mParticleCount--;
+        ((EA::Swarm::SwarmSystem*)this)->Spawn(particle);
+    }
 
     bool     mStarted;                      // +0x014
     bool     mDelayedStopActive;            // +0x015
@@ -7293,21 +7340,19 @@ extern "C" int* g_16c9b68;                 // 0x016c9b68  free node list head
 struct PoolAllocator;
 extern PoolAllocator sPool;                  // 0x016c9b58  FixedAllocatorBase
 extern "C" unsigned int sPhysicsUpdate[];   // 0x015b0ebc  per-type step callback table
-extern "C" void FUN_00f58620(char*);                                 // 0x00f58620
-extern "C" void FUN_00f7a6a0(char*);                                 // 0x00f7a6a0
 extern "C" void FUN_00f7a5d0(char*);                                 // 0x00f7a5d0
-extern "C" char FUN_00f79bf0(char*);                                 // 0x00f79bf0
 typedef unsigned char uchar;
-namespace EA { namespace Swarm { void CreatePathPoints(int, void*, int, void*); } }  // 0x00a7ab40
-extern "C" void* FUN_007d5590(void*, void*, void*, void*);           // 0x007d5590
-extern "C" void FUN_007cda70(float*);                                // 0x007cda70
-struct NodeIter10 { int* p; NodeIter10(int* q) : p(q) {} };
-NodeIter10 __stdcall FUN_00aa8ea0(NodeIter10);                        // 0x00aa8ea0
+namespace EA { namespace Swarm {
+// Builds the path samples of a path-following effect from `count` points.
+void CreatePathPoints(int count, const float* points, float speed, const cTransform& transform,
+                      EffectVector<cPathPoint>& path);               // 0x00a7ab40
+cTransform Compose(const cTransform& first, const cTransform& second);   // 0x007d5590
+} }
+static inline float DotOf(const cSPVector3& a, const cSPVector3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 extern "C" char EA_AddCore(void*, int, int);                         // 0x00bbc... FixedAllocatorBase::AddCore
 typedef int* (__thiscall *PFN_Get)(void*);
-typedef int  (__thiscall *PFN_Slot)(void*, int, int, int, int, int);
+typedef bool (__thiscall *PFN_SetParticleFloats)(void*, int kind, int id, int first, int count, const float* params);
 struct Swarm_s00f7_b520 {
-    int  FUN_00f7b520(int id, float* p, int n);  // 0x00f7b520 (Swarm::FUN_00f7b520)
     void FUN_00f7ba80(float dt);  // 0x00f7ba80 (Swarm::FUN_00f7ba80)
     void FUN_00f7bd70();  // 0x00f7bd70 (Swarm::FUN_00f7bd70)
     void FUN_00f7bef0(int param_2);  // 0x00f7bef0 (Swarm::FUN_00f7bef0)
@@ -7342,177 +7387,140 @@ struct SwarmEffect_00f7bd70
 };
 
 // @ 0x00f7b520
-int Swarm_s00f7_b520::FUN_00f7b520(int param_2, float* param_3, int param_4)
+// Float parameters of the effect.  Colours (6) and positions (0xd) address the live particles, three floats each.
+bool cParticlesEffect_s00f7_a710::SetFloatParams(int type, const float* params, int count)
 {
-    char* s = (char*)this;
-    float f2, f3, f4, f5, f6, f16;
-    int   i9, i15;
-    char* p14;
-    char* p7; char* p8;
-    void* u13;
-    char  c11;
+    typedef EA::Swarm::cParticle_s00f7_9bb0 Particle;
 
-    if (param_2 < 0x102) {
-        if (param_2 == 0x101) {
-            *(float*)(s + 0x128) = param_3[0];
-            *(float*)(s + 0x130) = param_3[1];
-            *(float*)(s + 0x138) = param_3[2];
-            *(float*)(s + 300)   = param_3[3];
-            *(float*)(s + 0x134) = param_3[4];
-            *(float*)(s + 0x13c) = param_3[5];
-            return 1;
+    switch (type) {
+    case 0:
+        mEmitVelocityScale = params[0];
+        return true;
+
+    case 1:
+        mLifeScale = params[0];
+        return true;
+
+    case 3:
+        mEmitScale = params[0];
+        return true;
+
+    case 4:
+        mSizeScale = params[0];
+        return true;
+
+    case 0x12:
+        mAlphaScale = params[0];
+        return true;
+
+    case 5:
+        mColorScale = cSPVector3(params[0], params[1], params[2]);
+        return true;
+
+    case 6: {
+        const int numParticles = count / 3;
+        while (mParticleCount < numParticles) {
+            Particle* particle = AllocParticle();
+            if (((EA::Swarm::cParticlesEffectOld_s00f7_9bb0*)this)->InitParticle(particle))
+                AddParticle(particle);
         }
-        switch (param_2) {
-        case 0:
-            *(float*)(s + 0x140) = param_3[0];
-            return 1;
-        case 1:
-            *(float*)(s + 0x148) = param_3[0];
-            return 1;
-        case 3:
-            *(float*)(s + 0x144) = param_3[0];
-            return 1;
-        case 4:
-            *(float*)(s + 0x14c) = param_3[0];
-            return 1;
-        case 5:
-            f2 = param_3[1];
-            f3 = param_3[2];
-            *(float*)(s + 0x154) = param_3[0];
-            *(float*)(s + 0x158) = f2;
-            *(float*)(s + 0x15c) = f3;
-            return 1;
-        case 6:
-            i15 = param_4 / 3;
-            i9 = *(int*)(s + 0x18);
-            while (i9 < i15) {
-                char* node = (char*)AllocPoolNode();
-                if (FUN_00f79bf0(node) != 0) {
-                    *(char**)(node + 4) = *(char**)(s + 0x14);
-                    *(char**)node       = s + 0x10;
-                    *(char**)(s + 0x14) = node;
-                    *(char**)*(char**)(node + 4) = node;
-                    *(int*)(s + 0x18) = *(int*)(s + 0x18) + 1;
-                }
-                i9 = *(int*)(s + 0x18);
-            }
-            i9 = *(int*)(s + 0x18);
-            p14 = *(char**)(s + 0x10);
-            while (i15 < i9) {
-                p7 = *(char**)(p14 + 4);
-                p8 = *(char**)p14;
-                *(char**)p7 = p8;
-                *(char**)(p8 + 4) = p7;
-                *(char**)p14 = 0;
-                *(char**)(p14 + 4) = 0;
-                *(int*)(s + 0x18) = *(int*)(s + 0x18) - 1;
-                FUN_00f7a6a0(p14);
-                p14 = p8;
-                i9 = *(int*)(s + 0x18);
-            }
-            p14 = *(char**)(s + 0x10);
-            if (0 < i15) {
-                do {
-                    *(float*)(p14 + 0x38) = param_3[0];
-                    *(float*)(p14 + 0x3c) = param_3[1];
-                    f16 = param_3[2];
-                    param_3 += 3;
-                    --i15;
-                    *(float*)(p14 + 0x40) = f16;
-                    p14 = *(char**)p14;
-                } while (i15 != 0);
-            }
-            return 1;
-        case 9:
-            *(float*)(s + 0x6c) = param_3[0];
-            *(float*)(s + 0x70) = param_3[1];
-            *(float*)(s + 0x74) = param_3[2];
-            return 1;
-        case 10:
-            *(float*)(s + 0x78) = param_3[0];
-            return 1;
-        case 0xb:
-            f2 = param_3[5];
-            f3 = param_3[3];
-            f4 = param_3[4];
-            f16 = (((*(float*)(s + 0xa4) - param_3[2]) * f2 +
-                    (*(float*)(s + 0xa0) - param_3[1]) * f4) +
-                   (*(float*)(s + 0x9c) - param_3[0]) * f3) /
-                  ((f4 * f4 + f3 * f3) + f2 * f2);
-            f2 = param_3[5];
-            f5 = param_3[1];
-            f6 = param_3[2];
-            *(float*)(s + 0x6c) = param_3[0] + f3 * f16;
-            *(float*)(s + 0x70) = f4 * f16 + f5;
-            *(float*)(s + 0x74) = f2 * f16 + f6;
-            *(float*)(s + 0x78) = (float)(0.0f <= f16);
-            FUN_007cda70((float*)(s + 0x6c));
-            return 1;
-        case 0xd:
-            i9 = *(int*)(s + 0x1c);
-            i15 = param_4 / 3;
-            if (*(int*)(i9 + 8) < 0) {
-                char auStack_38[56];
-                u13 = FUN_007d5590(auStack_38, s + 0xa8, s + 0xe0, s + 0x1fc);
-                EA::Swarm::CreatePathPoints(i15, param_3, *(int*)(i9 + 0x44), u13);
-                return 1;
-            }
-            i9 = *(int*)(s + 0x18);
-            while (i9 < i15) {
-                char* node = (char*)AllocPoolNode();
-                if (FUN_00f79bf0(node) != 0)
-                    FUN_00f58620(node);
-                i9 = *(int*)(s + 0x18);
-            }
-            i9  = *(int*)(s + 0x18);
-            u13 = *(void**)(s + 0x10);
-            while (i15 < i9) {
-                void* nx = FUN_00aa8ea0(NodeIter10((int*)u13)).p;
-                *(int*)(s + 0x18) = *(int*)(s + 0x18) - 1;
-                FUN_00f7a6a0((char*)u13);
-                u13 = nx;
-                i9 = *(int*)(s + 0x18);
-            }
-            p14 = *(char**)(s + 0x10);
-            if (0 < i15) {
-                do {
-                    *(float*)(p14 + 0x10) = param_3[0];
-                    *(float*)(p14 + 0x14) = param_3[1];
-                    f16 = param_3[2];
-                    param_3 += 3;
-                    --i15;
-                    *(float*)(p14 + 0x18) = f16;
-                    p14 = *(char**)p14;
-                } while (i15 != 0);
-            }
-            return 1;
-        case 0xe:
-            if (-1 < *(int*)(s + 0x21c)) {
-                void* obj = *(void**)(s + 0x24);
-                int* v = (int*)((PFN_Get)*(void**)(*(int*)obj + 0x20))(obj);
-                return ((PFN_Slot)*(void**)(*v + 0x74))(v, 0, *(int*)(s + 0x21c), 0, param_4, (int)param_3);
-            }
-            if (-1 < *(int*)(s + 0x218)) {
-                void* obj = *(void**)(s + 0x24);
-                int* v = (int*)((PFN_Get)*(void**)(*(int*)obj + 0x20))(obj);
-                return ((PFN_Slot)*(void**)(*v + 0x74))(v, 1, *(int*)(s + 0x218), 0, param_4, (int)param_3);
-            }
-            break;
-        case 0x10:
-            if (param_4 == 2 ||
-                (int)(param_3[2] < 0.0f ? param_3[2] - 0.5f : param_3[2] + 0.5f) ==
-                    (int)*(uchar*)(*(int*)(s + 0x1c) + 0x131)) {
-                *(float*)(s + 0x164) = param_3[0];
-                *(float*)(s + 0x168) = param_3[1];
-                return 1;
-            }
-            break;
-        case 0x12:
-            *(float*)(s + 0x150) = param_3[0];
-            return 1;
+
+        Particle* it = mParticles.begin();
+        while (mParticleCount > numParticles) {
+            Particle* particle = it;
+            it = EffectParticleList::remove(it);
+            RemoveParticle(particle);
         }
+
+        it = mParticles.begin();
+        for (int i = 0; i < numParticles; i++) {
+            Particle* particle = it;
+            it = (Particle*)it->mpNext;
+            particle->mColor = ((const Vector3_s00f7_9bb0*)params)[i];
+        }
+        return true;
     }
-    return 0;
+
+    case 0x10:
+        if (count == 2 || SseRoundToInt(params[2]) == mpDesc->mRangeChannel) {
+            mValueRange.mMin = params[0];
+            mValueRange.mMax = params[1];
+            return true;
+        }
+        break;
+
+    case 9:
+        mAttractorLocation = *(const cSPVector3*)params;
+        return true;
+
+    case 10:
+        mAttractorIntensity = params[0];
+        return true;
+
+    case 0xb: {
+        // the attractor is the point of the given line (origin, direction) nearest to the effect
+        const cSPVector3& origin = ((const cSPVector3*)params)[0];
+        const cSPVector3& direction = ((const cSPVector3*)params)[1];
+        const cSPVector3 dir = direction;
+        const float t = DotOf(mLocation - origin, dir) / DotOf(dir, dir);
+        mAttractorLocation = origin + direction * t;
+        mAttractorIntensity = (float)(t >= 0.0f);
+        mRigidTransform.BackTransformPoint(*(rw::math::fpu::Vector3Template<float, 0>*)&mAttractorLocation);
+        return true;
+    }
+
+    case 0xe:
+        if (mTextureParticlesID >= 0) {
+            int* renderer = ((PFN_Get)*(void**)(*(int*)mpWorld + 0x20))(mpWorld);
+            return ((PFN_SetParticleFloats)*(void**)(*renderer + 0x74))(renderer, 0, mTextureParticlesID, 0, count, params);
+        }
+        if (mModelParticlesID >= 0) {
+            int* renderer = ((PFN_Get)*(void**)(*(int*)mpWorld + 0x20))(mpWorld);
+            return ((PFN_SetParticleFloats)*(void**)(*renderer + 0x74))(renderer, 1, mModelParticlesID, 0, count, params);
+        }
+        break;
+
+    case 0xd: {
+        const int numParticles = count / 3;
+        const EA::Swarm::cParticlesDescription_s00f7_9bb0* desc = mpDesc;
+        if (desc->mFlags.test(31)) {
+            EA::Swarm::CreatePathPoints(numParticles, params, desc->mEmitSpeed.x,
+                                        EA::Swarm::Compose(mSourceTransform, mRigidTransform), mPathPoints);
+            return true;
+        }
+
+        while (mParticleCount < numParticles) {
+            Particle* particle = AllocParticle();
+            if (((EA::Swarm::cParticlesEffectOld_s00f7_9bb0*)this)->InitParticle(particle))
+                AddParticle(particle);
+        }
+
+        EffectParticleList::iterator it = mParticles.begin();
+        while (mParticleCount > numParticles) {
+            Particle* particle = it.mpNode;
+            it = mParticles.erase(it);
+            RemoveParticle(particle);
+        }
+
+        Particle* p = mParticles.begin();
+        for (int i = 0; i < numParticles; i++) {
+            Particle* particle = p;
+            p = (Particle*)p->mpNext;
+            particle->mBase.mPosition = ((const Vector3_s00f7_9bb0*)params)[i];
+        }
+        return true;
+    }
+
+    case 0x101:   // cIComponent::kParamInternalLODScale
+        mLODEmitScale.x = params[0];
+        mLODSizeScale.x = params[1];
+        mLODAlphaScale.x = params[2];
+        mLODEmitScale.y = params[3];
+        mLODSizeScale.y = params[4];
+        mLODAlphaScale.y = params[5];
+        return true;
+    }
+    return false;
 }
 
 namespace s00f7ba80 {
