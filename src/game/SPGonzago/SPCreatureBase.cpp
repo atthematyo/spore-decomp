@@ -5403,13 +5403,14 @@ inline cSPVector3 Cross(const RwVector3& a, const RwVector3& b)
     return cSPVector3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 }
 inline float SquaredLength(const RwVector3& v) { return v.z * v.z + v.y * v.y + v.x * v.x; }
+inline float Dot(const RwVector3& a, const RwVector3& b) { return a.z * b.z + a.y * b.y + a.x * b.x; }
 inline float Length(const RwVector3& v) { return sqrtf(v.z * v.z + v.y * v.y + v.x * v.x); }
 }  // namespace ranged_attack_vectors
 struct BoundingBox {
     cSPVector3 mMin;
     cSPVector3 mMax;
-    BoundingBox();                                   // 0x00576b40
-    void Set(const BoundingBox& other);              // 0x00571d60
+    __declspec(noalias) BoundingBox();                                   // 0x00576b40
+    __declspec(noalias) void Set(const BoundingBox& other);              // 0x00571d60
     cSPVector3 GetCenter() const { using namespace ranged_attack_vectors; return (mMax + mMin) * 0.5f; }
 };
 struct Transform_s00c1_2640 {
@@ -5703,7 +5704,7 @@ void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
                     cSPVector3 axis = *RotateVector_s00c1_2640(&rotated, kUpAxis, targetSpatial->GetOrientation());
                     const cSPVector3& targetPos = targetSpatial->GetPosition();
                     cSPVector3 rel = newPos - targetPos;
-                    float along = rel.z * axis.z + rel.y * axis.y + rel.x * axis.x;
+                    float along = Dot(rel, axis);
                     cSPVector3 perp = rel - axis * along;
                     float radius = targetSpatial->GetFootprintRadius() * boxScale;
                     if (SquaredLength(perp) <= radius * radius) {
