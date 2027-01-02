@@ -3562,7 +3562,7 @@ struct TerrainEditorStub_s00f68d50 {
                                  const cBrushTextureInfo_s00f68d50& texInfo, int numSubdiv);
     void TessellateBrush(QuadVertex_s00f68d50* vertices, void* indices, const Vec3_s00f68d50* corners, int cornerCount,
                          int divisions, int vertexCount, int indexCount);          // 0x00f687f0
-    void GetBrushVertexData(const cBrushHeightInfo_s00f68d50& heightInfo, const cBrushTextureInfo_s00f68d50& texInfo,
+    __declspec(noalias) void GetBrushVertexData(const cBrushHeightInfo_s00f68d50& heightInfo, const cBrushTextureInfo_s00f68d50& texInfo,
                             float* out);                                           // 0x00f675b0
 };
 }
