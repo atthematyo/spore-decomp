@@ -1822,8 +1822,7 @@ bool EffectsResourcesX::AddMaterial(unsigned __int64 materialID, const EA::Swarm
     SP::cMaterial* material = mpMaterialManager->GetMaterial((unsigned int)desc.mShaderID);
     SP::cMaterialInfo* info = new ("Swarm", 0, 0, 0, 0) SP::cMaterialInfo;
 
-    const int paramCount = (int)desc.mParams.size();
-    for (int i = 0; i < paramCount; ++i)
+    for (int i = 0, paramCount = (int)desc.mParams.size(); i < paramCount; ++i)
     {
         if (desc.mParams[i].mType == 6)
         {
