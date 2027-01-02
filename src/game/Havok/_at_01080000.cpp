@@ -4375,7 +4375,7 @@ namespace hkWorldOperation_s0108_69e0
 		WORLD_OP_UPDATE_MOVED_BODY_INFO = 0x15
 	};
 	struct BaseOperation { uint8_t m_type; };
-	struct UpdateFilterOnWorld : BaseOperation { uint8_t m_updateMode; uint8_t m_updateShapeCollections; };
+	struct UpdateFilterOnWorld : BaseOperation { uint8_t m_updateMode; uint8_t m_updateShapeCollections; uint8_t m_pad03[3]; };
 	struct AddConstraint : BaseOperation { hkConstraintInstance_s0108_69e0* m_constraint; };                      // +4
 	struct RemoveConstraint : BaseOperation { hkConstraintInstance_s0108_69e0* m_constraint; };                   // +4
 	struct RemoveAction : BaseOperation { hkAction_s0108_69e0* m_action; };                                       // +4
@@ -4585,11 +4585,10 @@ void hkWorld_s00ae_f610::updateCollisionFilterOnWorld(hkUpdateCollisionFilterOnW
 		islandArrays[1] = &m_inactiveSimulationIslands;
 		for (int which = 0; which < 2; ++which)
 		{
-			hkArray_s0108_69e0<hkSimulationIsland_s0108_69e0*>* islands = islandArrays[which];
 			LocalArray_s0108_69e0<hkAgentNnEntry*, 32> agentsToRemove;
-			for (int i = 0; i < islands->m_size; ++i)
+			for (int i = 0; i < islandArrays[which]->m_size; ++i)
 			{
-				hkSimulationIsland_s0108_69e0* island = islands->m_data[i];
+				hkSimulationIsland_s0108_69e0* island = islandArrays[which]->m_data[i];
 				agentsToRemove.m_size = 0;
 				hkAgentNnTrack_s0108_69e0& track = island->m_agentTrack;
 				for (int sector = 0; sector < track.m_sectors.m_size; )
