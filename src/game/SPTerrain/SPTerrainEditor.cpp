@@ -3549,7 +3549,7 @@ struct IQuadBufferAllocator_s00f68d50 {
 };
 struct QuadVertex_s00f68d50 {             // 0x2c bytes
     cSPVector4 mPosition;       // +0x00 (written by TessellateBrush)
-    float mA, mB, mC, mD;       // +0x10 (brush vertex data)
+    struct Misc { float a, b, c, d; } mMisc;   // +0x10 (brush vertex data)
     uint32_t mColor;            // +0x20
     float mU, mV;               // +0x24
 };
@@ -3581,6 +3581,23 @@ static __forceinline void SetCorner(cSPVector4& d, const cSPVector4& v)
     d.y = v.y;
     d.z = v.z;
     d.w = v.w;
+}
+
+static __forceinline cSPVector3 Scaled(const cSPVector3& v, float s)
+{
+    return cSPVector3(v.x * s, v.y * s, v.z * s);
+}
+static __forceinline cSPVector3 Sum(const cSPVector3& a, const cSPVector3& b)
+{
+    return cSPVector3(a.x + b.x, a.y + b.y, a.z + b.z);
+}
+static __forceinline cSPVector3 Difference(const cSPVector3& a, const cSPVector3& b)
+{
+    return cSPVector3(a.x - b.x, a.y - b.y, a.z - b.z);
+}
+static __forceinline float Dot(const cSPVector3& a, const cSPVector3& b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
 // A triangle fan over the corners (1/512 units, y flipped), then each division cuts every triangle in four.
@@ -3642,9 +3659,10 @@ bool TE::TerrainEditorStub_s00f68d50::LoadBuffersForQuadBrush(const Vec3_s00f68d
     int n = numVerts - 2;
     int ni = 3 * n;
     int nv = numVerts;
+    int* pnv = &nv; int* pni = &ni;
     for (int i = 0; i < numSubdiv; ++i) {
-        nv += 3 * n;
-        ni = 12 * n;
+        *pnv += 3 * n;
+        *pni = 12 * n;
         n *= 4;
     }
 
@@ -3655,58 +3673,39 @@ bool TE::TerrainEditorStub_s00f68d50::LoadBuffersForQuadBrush(const Vec3_s00f68d
 
     TessellateBrush(vbuf, ibuf, verts, numVerts, numSubdiv, nv, ni);
 
-    float a[3];
-    float sign = (face & 1) ? -1.0f : 1.0f;
-    a[0] = sign;
-    a[1] = 1.0f;
-    a[2] = sign;
     const unsigned char* axes = gCubeFaceAxes[face >> 1];
-    unsigned char ia = axes[0];
-    unsigned char ib = axes[1];
-    unsigned char ic = axes[2];
-    float f0 = a[ia];
-    float f1 = a[ib];
-    float f2 = a[ic];
-    a[2] = 1.0f;
+    const float sign = (face & 1) ? -1.0f : 1.0f;
+    cSPVector3 faceSigns(sign, 1.0f, sign);
+    const int ia = axes[0];
+    const int ib = axes[1];
+    const int ic = axes[2];
+    cSPVector3 signs(faceSigns[(unsigned char)ia], faceSigns[(unsigned char)ib], faceSigns[(unsigned char)ic]);
 
-    float axisOut[4];
-    GetBrushVertexData(heightInfo, texInfo, axisOut);
+    QuadVertex_s00f68d50::Misc misc;
+    GetBrushVertexData(heightInfo, texInfo, (float*)&misc);
 
-    Vec4 plane = texInfo.mTexturePlane;
-    Vec3_s00f68d50 zeroUV = texInfo.mZeroUVLoc;
-    Vec3_s00f68d50 dirU = texInfo.mDirectionU;
-    Vec3_s00f68d50 dirV = texInfo.mDirectionV;
+    cSPVector4 plane(texInfo.mTexturePlane.x, texInfo.mTexturePlane.y, texInfo.mTexturePlane.z, texInfo.mTexturePlane.w);
+    cSPVector3 zeroUV(texInfo.mZeroUVLoc.x, texInfo.mZeroUVLoc.y, texInfo.mZeroUVLoc.z);
+    cSPVector3 dirU(texInfo.mDirectionU.x, texInfo.mDirectionU.y, texInfo.mDirectionU.z);
+    cSPVector3 dirV(texInfo.mDirectionV.x, texInfo.mDirectionV.y, texInfo.mDirectionV.z);
 
     float t;    // deliberately left uninitialized, as in the original
     for (int i = 0; i < nv; ++i) {
-        QuadVertex_s00f68d50* v = &vbuf[i];
-        a[0] = v->mPosition.x;
-        a[1] = 1.0f - v->mPosition.y;
-        float nx = (a[ia] * 2.0f - 1.0f) * f0;
-        float ny = (a[ib] * 2.0f - 1.0f) * f1;
-        float nz = (a[ic] * 2.0f - 1.0f) * f2;
-        float inv = (float)(1.0 / sqrt((double)nx * (double)nx
-                                       + ((double)nz * (double)nz + (double)ny * (double)ny)));
-        nx *= inv;
-        ny *= inv;
-        nz *= inv;
-        float denom = nx * plane.x + nz * plane.z + ny * plane.y;
+        cSPVector3 a(vbuf[i].mPosition.x, 1.0f - vbuf[i].mPosition.y, 1.0f);
+        cSPVector3 n3((a[(unsigned char)ia] * 2.0f - 1.0f) * signs.x, (a[(unsigned char)ib] * 2.0f - 1.0f) * signs.y, (a[(unsigned char)ic] * 2.0f - 1.0f) * signs.z);
+        const float inv = (float)(1.0 / sqrt((double)n3.z * (double)n3.z + (double)n3.y * (double)n3.y + (double)n3.x * (double)n3.x));
+        const cSPVector3 dir = Scaled(n3, inv);
+        const float denom = Dot(dir, *(const cSPVector3*)&plane);
         if (denom != 0.0f)
-            t = -((plane.x * 0.0f + plane.y * 0.0f + plane.z * 0.0f + plane.w) / denom);
-        float dx = nx * t - zeroUV.x;
-        float dy = ny * t - zeroUV.y;
-        float dz = nz * t - zeroUV.z;
-        v->mU = (dx * dirU.x + dz * dirU.z + dy * dirU.y) / texInfo.mScaleU;
-        v->mV = 1.0f - (dx * dirV.x + dz * dirV.z + dy * dirV.y) / texInfo.mScaleV;
-        v->mA = axisOut[0];
-        v->mB = axisOut[1];
-        v->mC = axisOut[2];
-        v->mD = axisOut[3];
-        Vec3_s00f68d50 color;
-        color.x = nx * 0.5f + 0.5f;
-        color.y = ny * 0.5f + 0.5f;
-        color.z = nz * 0.5f + 0.5f;
-        v->mColor = ColorRGBToU32((const float *)&color);
+            t = -((Dot(*(const cSPVector3*)&plane, cSPVector3(0.0f, 0.0f, 0.0f)) + plane.w) / denom);
+        const cSPVector3 d = Difference(Scaled(dir, t), zeroUV);
+        const float v = Dot(d, dirV) / texInfo.mScaleV;
+        const float u = Dot(d, dirU) / texInfo.mScaleU;
+        vbuf[i].mU = u;
+        vbuf[i].mV = 1.0f - v;
+        vbuf[i].mMisc = misc;
+        cSPVector3 color = Sum(Scaled(dir, 0.5f), cSPVector3(0.5f, 0.5f, 0.5f));
+        vbuf[i].mColor = ColorRGBToU32((const float*)&color);
     }
     return true;
 }
