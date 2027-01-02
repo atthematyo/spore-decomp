@@ -744,30 +744,29 @@ inline cSPVector3 Normalize(const cSPVector3& v) {
 }
 template<class T> inline const T& Max(const T& a, const T& b) { return (a < b) ? b : a; }
 
+template <typename T>
+inline void SwapElts(T& a, T& b) { T temp(a); a = b; b = temp; }
 __forceinline void MergeEdgeRings(cEltArrayRef& edgeMap, uint32_t e0, uint32_t e1) {
-    int& n0 = *(int*)(edgeMap.mData + edgeMap.mEltStride * e0);
+    const int n0 = EltAt<int>(edgeMap, (int)e0);
     if (n0 >= 0) {
-        int& n1 = *(int*)(edgeMap.mData + edgeMap.mEltStride * e1);
+        const int n1 = EltAt<int>(edgeMap, (int)e1);
         if (n1 >= 0) {
             int k = n1;
             while (k != (int)e0 && k != (int)e1)
-                k = *(int*)(edgeMap.mData + edgeMap.mEltStride * k);
-            if (k != (int)e0) {
-                int t = n0;
-                n0 = n1;
-                n1 = t;
-            }
+                k = EltAt<int>(edgeMap, k);
+            if (k != (int)e0)
+                SwapElts(EltAt<int>(edgeMap, (int)e0), EltAt<int>(edgeMap, (int)e1));
         } else {
-            n1 = n0;
-            *(int*)(edgeMap.mData + edgeMap.mEltStride * e0) = e1;
+            EltAt<int>(edgeMap, (int)e1) = n0;
+            EltAt<int>(edgeMap, (int)e0) = e1;
         }
     } else {
-        const int n1 = *(int*)(edgeMap.mData + edgeMap.mEltStride * e1);
+        const int n1 = EltAt<int>(edgeMap, (int)e1);
         if (n1 >= 0)
-            n0 = n1;
+            EltAt<int>(edgeMap, (int)e0) = n1;
         else
-            n0 = e1;
-        *(int*)(edgeMap.mData + edgeMap.mEltStride * e1) = e0;
+            EltAt<int>(edgeMap, (int)e0) = e1;
+        EltAt<int>(edgeMap, (int)e1) = e0;
     }
 }
 
@@ -776,9 +775,9 @@ inline const T& EltAtC(const cEltArrayRef& r, int i) { return *(const T*)(r.mDat
 template <typename T>
 __forceinline void CompactTriangles(const cEltArrayRef& posIdx, cEltArrayRef& adjIdx, cEltArrayRef& edgeMap,
                                     SpVector<int>& corners, SpVector<int>& remap, int nTris, int& numOut) {
-    const int* tri = corners.data();
-    for (int i = 0; i < nTris; i++, tri += 3) {
+    for (int i = 0; i < nTris; i++) {
         int i3 = i * 3;
+        const int* tri = &corners[i3];
         int degenerate = 0;
         if (EltAtC<T>(posIdx, tri[0]) == EltAtC<T>(posIdx, tri[1])) degenerate = 1;
         const T p2 = EltAtC<T>(posIdx, corners[i3 + 2]);
