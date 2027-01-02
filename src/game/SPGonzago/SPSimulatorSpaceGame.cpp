@@ -2951,29 +2951,64 @@ void cSPSimulatorSpaceGame::ChangeCameraByOffset(float a, float b)
 // ---- helpers for the interceptor-UFO update (slice s01003df0) ----
 namespace s01003df0 {
 struct Q { float x, y, z, w; };
-// A vector with the float constructors and operators of the original's.
-struct V3 {
-    float x, y, z;
-    V3() {}
-    V3(float px, float py, float pz) : x(px), y(py), z(pz) {}
-    V3(const V3& v) : x(v.x), y(v.y), z(v.z) {}
-    V3(const Vector3& v) : x(v.x), y(v.y), z(v.z) {}
-    V3 operator-(const V3& b) const { return V3(x - b.x, y - b.y, z - b.z); }
-    V3 operator+(const V3& b) const { return V3(x + b.x, y + b.y, z + b.z); }
-    V3 operator*(float s) const { return V3(x * s, y * s, z * s); }
-    V3 operator-() const { return V3(-x, -y, -z); }
-};
+// The vector operators of this function: each works on a plain vector and hands back a cSPVector3.
+namespace vector_operators {
+inline Vector3 Scaled(const Vector3& a, const float& s)
+{
+    Vector3 result;
+    result.x = a.x * s;
+    result.y = a.y * s;
+    result.z = a.z * s;
+    return result;
+}
+inline cSPVector3 operator*(const Vector3& v, const float& scale) { return Scaled(v, scale); }
+inline Vector3 Sum(const Vector3& a, const Vector3& b)
+{
+    Vector3 result;
+    result.x = a.x + b.x;
+    result.y = a.y + b.y;
+    result.z = a.z + b.z;
+    return result;
+}
+inline cSPVector3 operator+(const Vector3& a, const Vector3& b) { return Sum(a, b); }
+inline Vector3 Difference(const Vector3& a, const Vector3& b)
+{
+    Vector3 result;
+    result.x = a.x - b.x;
+    result.y = a.y - b.y;
+    result.z = a.z - b.z;
+    return result;
+}
+inline cSPVector3 operator-(const Vector3& a, const Vector3& b) { return Difference(a, b); }
+inline Vector3 Negated(const Vector3& v)
+{
+    Vector3 result;
+    result.x = -v.x;
+    result.y = -v.y;
+    result.z = -v.z;
+    return result;
+}
+inline cSPVector3 operator-(const Vector3& v) { return Negated(v); }
+inline Vector3 VectorCross(const Vector3& a, const Vector3& b)
+{
+    Vector3 result;
+    result.x = a.y * b.z - a.z * b.y;
+    result.y = a.z * b.x - a.x * b.z;
+    result.z = a.x * b.y - a.y * b.x;
+    return result;
+}
+inline cSPVector3 Cross(const Vector3& a, const Vector3& b) { return VectorCross(a, b); }
+}  // namespace vector_operators
 __forceinline float LenSq(float x, float y, float z) { return x * x + y * y + z * z; }
 __forceinline float GapSquared(const Vector3& a, const Vector3& b)
 {
     return LenSq(a.x - b.x, a.y - b.y, a.z - b.z);
 }
-inline V3 Cross(const V3& a, const V3& b) { return V3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
-struct V3Ops {
-    static Vector3 sub(const Vector3& a, const Vector3& b) {
-        Vector3 r; r.x = a.x - b.x; r.y = a.y - b.y; r.z = a.z - b.z; return r;
-    }
-};
+__forceinline float LenSqXZY(float x, float z, float y) { return x * x + z * z + y * y; }
+__forceinline float GapSquaredXZY(const Vector3& a, const Vector3& b)
+{
+    return LenSqXZY(a.x - b.x, a.z - b.z, a.y - b.y);
+}
 __forceinline Vector3* SdfNormalize(Vector3* out, const Vector3* v) { return SP::normalized_safe(out, v); }      // 0x00449c20
 __forceinline void SdfQuatFromFacingUp(Q* out, const Vector3* facing, const Vector3* up) { SP::QuaternionFromFacingAndUp_0069b600(out, facing, up); }  // 0x0069b600
 __forceinline void SdfGetFloatProperty(void* propList, uint32_t id, float* value) { SP::GetFloatProperty((const ::SP::cPropertyList*)propList, id, *value); }  // 0x0040cf10
@@ -3043,6 +3078,7 @@ using namespace s01003df0;
 // @ 0x01003df0
 bool cSPSimulatorSpaceGame_s0100_77e0::UpdateInterceptorUFO(cSPGameDataUFO_s0100_77e0* ufoArg, bool abandon)
 {
+    using namespace vector_operators;
     SdfUFO* ufo = (SdfUFO*)ufoArg;
     if (ufo->IsDestroyed() || !ufo->mpTargetStar)
         return true;
@@ -3078,7 +3114,7 @@ bool cSPSimulatorSpaceGame_s0100_77e0::UpdateInterceptorUFO(cSPGameDataUFO_s0100
                 }
             }
             if (!leave) {
-                if (GapSquared(playerPos, ufo->mpTargetStar->GetPosition()) > range)
+                if (GapSquaredXZY(playerPos, ufo->mpTargetStar->GetPosition()) > range)
                     leave = true;
             }
         }
@@ -3097,15 +3133,15 @@ bool cSPSimulatorSpaceGame_s0100_77e0::UpdateInterceptorUFO(cSPGameDataUFO_s0100
         if (target == (SdfStar*)SdfGetCurrentStar()) {
             pDir = &::kYAxis_15b64c4;
         } else {
-            V3 d((const V3&)tp - (const V3&)playerPos);
-            pDir = SdfNormalize(&tmp, (const Vector3*)&d);
+            cSPVector3 d(tp - playerPos);
+            pDir = SdfNormalize(&tmp, &d);
         }
-        V3 dir(*pDir);
+        cSPVector3 dir(*pDir);
 
         if (!bothInFlight || SdfGameModeManager()->IsPaused()) {
             ufo->mOrbitTimer.Reset();
-            V3 dest((const V3&)playerPos + dir * ::kUFOEscortDistance);
-            ufo->SetDestination((const Vector3*)&dest);
+            cSPVector3 dest(playerPos + dir * ::kUFOEscortDistance);
+            ufo->SetDestination(&dest);
         } else {
             SP::cSPTimer& timer = ufo->mOrbitTimer;
             if (!timer.IsRunning())
@@ -3117,30 +3153,29 @@ bool cSPSimulatorSpaceGame_s0100_77e0::UpdateInterceptorUFO(cSPGameDataUFO_s0100
             Vector3 tmp2;
             const Vector3* pUp;
             if (fabsf(dir.z) < 0.99998474f) {
-                V3 p((const V3&)::kZAxis - dir * dir.z);
-                pUp = SdfNormalize(&tmp2, (const Vector3*)&p);
+                cSPVector3 p(::kZAxis - dir * dir.z);
+                pUp = SdfNormalize(&tmp2, &p);
             } else {
                 pUp = &::kYAxis_15b64c4;
             }
-            V3 up(*pUp);
+            cSPVector3 up(*pUp);
 
             float fPeriod = (float)period;
             float angle = -((::kOrbitSpeed * t) / (fPeriod * ::kUFOOrbitPeriodScale));
-            V3 c(Cross(-dir, up));
-            V3 side;
-            SdfNormalize((Vector3*)&side, (const Vector3*)&c);
+            cSPVector3 c(Cross(-dir, up));
+            cSPVector3 side;
+            SdfNormalize(&side, &c);
             float r = sinf(fPeriod * angle) * ::kUFOOrbitWobble;
-            float ca = cosf(angle) * r;
-            float sa = sinf(angle) * r;
-            V3 n(up * ca + dir + side * sa);
-            SdfNormalize((Vector3*)&dir, (const Vector3*)&n);
+            float ca = (float)cos(angle) * r;
+            float sa = (float)sin(angle) * r;
+            cSPVector3 n(up * ca + dir + side * sa);
+            SdfNormalize(&dir, &n);
 
-            V3 dest((const V3&)playerPos + dir * ::kUFOEscortDistance);
-            ufo->SetDestination((const Vector3*)&dest);
+            cSPVector3 dest(playerPos + dir * ::kUFOEscortDistance);
+            ufo->SetDestination(&dest);
 
-            V3 facing(-dir);
             Q q;
-            SdfQuatFromFacingUp(&q, (const Vector3*)&facing, (const Vector3*)&up);
+            SdfQuatFromFacingUp(&q, &-dir, &up);
             ufo->SetOrientation(&q);
             ufo->PopToDestination();
         }
@@ -3149,14 +3184,14 @@ bool cSPSimulatorSpaceGame_s0100_77e0::UpdateInterceptorUFO(cSPGameDataUFO_s0100
         if (hostile && ufo->mDamageMode != 3) {
             if (player->mDamageMode != 3)
                 best = player;
-            Vector3 pos = *ufo->mSpatial.GetPosition();
+            cSPVector3 pos = *ufo->mSpatial.GetPosition();
             float bestDist = 3.402823466e+38F;
             for (SdfUFO** it = (SdfUFO**)mUFOsBegin; it != (SdfUFO**)mUFOsEnd; ++it) {
                 SdfUFO* other = *it;
                 if (other->mState == 3 && other->mDamageMode != 3) {
                     const Vector3* op = other->mSpatial.GetPosition();
-                    float dy = pos.y - op->y;
                     float dx = pos.x - op->x;
+                    float dy = pos.y - op->y;
                     float dz = pos.z - op->z;
                     float d = dz * dz + dy * dy + dx * dx;
                     if (d < bestDist) { bestDist = d; best = other; }
@@ -3173,8 +3208,8 @@ bool cSPSimulatorSpaceGame_s0100_77e0::UpdateInterceptorUFO(cSPGameDataUFO_s0100
         float radius = (player->GetSize() + 1.0f) * ::kUFOOrbitRadiusScale;
         if (!bothInFlight || SdfGameModeManager()->IsPaused()) {
             ufo->mOrbitTimer.Reset();
-            V3 dest((const V3&)ufo->mOrbitAxis * radius + (const V3&)playerPos);
-            ufo->SetDestination((const Vector3*)&dest);
+            cSPVector3 dest(ufo->mOrbitAxis * radius + playerPos);
+            ufo->SetDestination(&dest);
         } else {
             SP::cSPTimer& timer = ufo->mOrbitTimer;
             if (!timer.IsRunning())
@@ -3183,42 +3218,42 @@ bool cSPSimulatorSpaceGame_s0100_77e0::UpdateInterceptorUFO(cSPGameDataUFO_s0100
             int period = ufo->mOrbitPeriod + ::kUFOOrbitPeriodBias;
             float t = (float)elapsed * 0.001f;
 
-            const V3& axis = (const V3&)ufo->mOrbitAxis;
+            const Vector3& axis = ufo->mOrbitAxis;
             Vector3 tmp;
             const Vector3* pUp;
             if (axis.z * ::kZAxis.z + axis.y * ::kZAxis.y + axis.x * ::kZAxis.x < 0.99998474f) {
-                float d = axis.x * ::kZAxis.x + axis.y * ::kZAxis.y + axis.z * ::kZAxis.z;
-                V3 p((const V3&)::kZAxis - axis * d);
-                pUp = SdfNormalize(&tmp, (const Vector3*)&p);
+                cSPVector3 a(axis);
+                float d = a.x * ::kZAxis.x + a.y * ::kZAxis.y + a.z * ::kZAxis.z;
+                cSPVector3 p(::kZAxis - a * d);
+                pUp = SdfNormalize(&tmp, &p);
             } else {
                 pUp = &::kYAxis_15b64c4;
             }
-            V3 up(*pUp);
+            cSPVector3 up(*pUp);
 
             float fPeriod = (float)period;
             float angle = -((t * ::kOrbitSpeed) / (fPeriod * ::kUFOOrbitPeriodScale));
-            V3 c(Cross(-axis, up));
-            V3 side;
-            SdfNormalize((Vector3*)&side, (const Vector3*)&c);
+            cSPVector3 c(Cross(-axis, up));
+            cSPVector3 side;
+            SdfNormalize(&side, &c);
             float r = sinf(fPeriod * angle) * ::kUFOOrbitWobble;
-            float ca = cosf(angle) * r;
-            float sa = sinf(angle) * r;
-            V3 n(up * ca + axis + side * sa);
-            V3 dir;
-            SdfNormalize((Vector3*)&dir, (const Vector3*)&n);
+            float ca = (float)cos(angle) * r;
+            float sa = (float)sin(angle) * r;
+            cSPVector3 n(up * ca + axis + side * sa);
+            cSPVector3 dir;
+            SdfNormalize(&dir, &n);
 
-            V3 dest(dir * radius + (const V3&)playerPos);
-            ufo->SetDestination((const Vector3*)&dest);
+            cSPVector3 dest(dir * radius + playerPos);
+            ufo->SetDestination(&dest);
 
-            V3 facing(-dir);
             Q q;
-            SdfQuatFromFacingUp(&q, (const Vector3*)&facing, (const Vector3*)&up);
+            SdfQuatFromFacingUp(&q, &-dir, &up);
             ufo->SetOrientation(&q);
             ufo->PopToDestination();
         }
 
         if (hostile) {
-            Vector3 pos = *ufo->mSpatial.GetPosition();
+            cSPVector3 pos = *ufo->mSpatial.GetPosition();
             SdfUFO* best = player;
             float bestDist = 3.402823466e+38F;
             for (SdfUFO** it = (SdfUFO**)mUFOsBegin; it != (SdfUFO**)mUFOsEnd; ++it) {
@@ -3240,12 +3275,7 @@ bool cSPSimulatorSpaceGame_s0100_77e0::UpdateInterceptorUFO(cSPGameDataUFO_s0100
             if (!atWar) {
                 ufo->mState = 6;
                 Vector3 tmp;
-                const Vector3* n = SdfNormalize(&tmp, ufo->mSpatial.GetPosition());
-                Vector3 dest;
-                dest.x = n->x * 3000.0f;
-                dest.y = n->y * 3000.0f;
-                dest.z = n->z * 3000.0f;
-                ufo->SetDestination(&dest);
+                ufo->SetDestination(&(*SdfNormalize(&tmp, ufo->mSpatial.GetPosition()) * 3000.0f));
             }
             return false;
         }
