@@ -3670,8 +3670,8 @@ bool TE::TerrainEditorStub_s00f68d50::LoadBuffersForQuadBrush(const Vec3_s00f68d
                                                  const cBrushTextureInfo_s00f68d50& texInfo, int numSubdiv)
 {
     int n = numVerts - 2;
-    int ni = 3 * n;
     int nv = numVerts;
+    int ni = 3 * n;
     int* pnv = &nv; int* pni = &ni;
     for (int i = 0; i < numSubdiv; ++i) {
         *pnv += 3 * n;
@@ -3689,10 +3689,13 @@ bool TE::TerrainEditorStub_s00f68d50::LoadBuffersForQuadBrush(const Vec3_s00f68d
     const unsigned char* axes = gCubeFaceAxes[face >> 1];
     const float sign = (face & 1) ? -1.0f : 1.0f;
     cSPVector3 faceSigns(sign, 1.0f, sign);
+    cSPVector3 signs;
     const int ia = axes[0] * 4;
+    signs.x = *(float*)((char*)&faceSigns + ia);
     const int ib = axes[1] * 4;
+    signs.y = *(float*)((char*)&faceSigns + ib);
     const int ic = axes[2] * 4;
-    cSPVector3 signs(*(float*)((char*)&faceSigns + ia), *(float*)((char*)&faceSigns + ib), *(float*)((char*)&faceSigns + ic));
+    signs.z = *(float*)((char*)&faceSigns + ic);
 
     QuadVertex_s00f68d50::Misc misc;
     ((SP::cTerrainEditor_s00fc1d0*)this)->B0((u32)&heightInfo, (u32)&texInfo, (float*)&misc);
