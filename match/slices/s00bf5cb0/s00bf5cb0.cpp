@@ -10,8 +10,15 @@
 #include <math.h>
 #include <float.h>
 
-struct Vec3 { float x, y, z; };
+struct Vec3 {
+    float x, y, z;
+    Vec3() {}
+    Vec3(const Vec3& o) : x(o.x), y(o.y), z(o.z) {}
+};
 struct Entity;
+struct PairVec { Entity** begin; Entity** end; };
+
+template <typename T> inline const T& Min(const T& a, const T& b) { return b < a ? b : a; }
 
 struct Pos {
     virtual void s0(); virtual void s1(); virtual void s2(); virtual void s3(); virtual void s4();
@@ -55,8 +62,7 @@ struct Entity {
     char pad04[0x34 - 4];
     Pos pos34;                                // +0x34
     char pad38[0xb0 - 0x34 - 4];
-    Entity** vecBegin;                        // +0xb0 (sub-entity list)
-    Entity** vecEnd;                          // +0xb4
+    PairVec mVehicles;                        // +0xb0 (sub-entity list)
     char padb8[0x120 - 0xb8];
     Pos pos120;                               // +0x120
     char pad124[0x508 - 0x124];
@@ -67,7 +73,7 @@ struct Entity {
 
     Inter* GetInter();                        // 0xca71d0
     void Order(Entity* target, int type, int z);   // 0xcac000
-    Entity** GetHostiles();                   // 0xc9e860 (vector begin/end at +0/+4)
+    PairVec* GetHostiles();                   // 0xc9e860
     bool CanOccupyTerrain(Vec3* p);           // 0xc9e960
     bool CanReach();                          // 0xc9f410
     bool CanTarget(Entity* t);                // 0xca8340
@@ -80,7 +86,7 @@ struct Entity {
     int GetCapacity();                        // 0xbd9b70
     float GetFactor();                        // 0xbd7d00
     int GetBase();                            // 0xbd8960
-    void GetPoint(Vec3* out, unsigned id);    // 0xbdca30
+    Vec3 GetPoint(unsigned id);               // 0xbdca30
 };
 
 struct RelMgr {
@@ -93,9 +99,7 @@ struct Timer {
     void Restart();                           // 0xbc3130
 };
 
-struct VecHolder { int pad; Entity** begin; Entity** end; };
-struct PairVec { Entity** begin; Entity** end; };
-
+struct VecHolder { int pad; PairVec vec; };
 struct NounMgr {
     PairVec* GetEmpires();                    // 0xb25ca0
     int GetPlayerEmpireOrMinus1();            // 0xb1f9d0
@@ -156,39 +160,35 @@ static inline bool Active(Entity* v) { return v && (v->mState == 0 || v->mState 
 void TribeAI::Update()
 {
     // 1. re-check orders aimed at allied / non-hostile targets
-    for (Entity** it = mVehBegin; it != mVehEnd; ++it) {
+    for (Entity** it = mVehBegin, **end = mVehEnd; it != end; ++it) {
         Entity* v = *it;
         if (!Active(v)) continue;
-        bool go = false;
         if (v->GetInter()->type == 1) {
             Entity* t = v->GetInter()->target;
             if (!t) continue;
             Entity* c = t->Cast(0x403df5f);
             if (!c) continue;
-            int other = c->GetPlayerID();
-            int self = GetPlayerID();
-            if (RelationshipManager()->GetRelation(self, other, 1) < 2) continue;
+            const int other = c->GetPlayerID();
+            const int self = GetPlayerID();
+            RelMgr* relations = RelationshipManager();
+            if (relations->GetRelation(self, other, 1) <= 1) continue;
             if (!c->GetCivOf()) continue;
             if (c->GetCivOf()->b8a == 0) v->Order(0, 0, 0);
             continue;
         }
-        if (v->GetInter()->type == 2) {
-            if (v->GetInter()->target) go = true;
-        }
-        if (!go) {
+        if (!(v->GetInter()->type == 2 && v->GetInter()->target != 0)) {
             if (v->GetInter()->type != 3) continue;
-            if (!v->GetInter()->target) continue;
+            if (v->GetInter()->target == 0) continue;
         }
         Entity* t = v->GetInter()->target;
         if (t) {
             Entity* city = t->Cast(0xee9b2232);
-            if (city) {
-                if (!city->IsDestroyed()) {
-                    int other = city->GetPlayerID();
-                    int self = GetPlayerID();
-                    if (RelationshipManager()->GetRelation(self, other, 1) >= 2) {
-                        if (city->GetCivilization()->b8a == 0) v->Order(0, 0, 0);
-                    }
+            if (city && !city->IsDestroyed()) {
+                const int other = city->GetPlayerID();
+                const int self = GetPlayerID();
+                RelMgr* relations = RelationshipManager();
+                if (relations->GetRelation(self, other, 1) > 1) {
+                    if (city->GetCivilization()->b8a == 0) v->Order(0, 0, 0);
                 }
             }
         }
@@ -202,31 +202,27 @@ void TribeAI::Update()
         Entity* o2 = u->GetLinked();
         Entity* c3 = o2 ? o2->Cast(0xee9b2232) : 0;
         if (c3->IsDestroyed()) continue;
-        Entity* cc = u->GetCityOf();
-        int aid = cc->GetPlayerID();
-        int self = GetPlayerID();
-        if (RelationshipManager()->IsAllied(self, aid)) continue;
+        if (RelationshipManager()->IsAllied(GetPlayerID(), u->GetCityOf()->GetPlayerID())) continue;
         if (u->GetCityOf()->GetCivilization()->b8a == 0) v->Order(0, 0, 0);
     }
 
     // 2. idle vehicles: fire at hostiles that target our owner
-    for (Entity** it = mVehBegin; it != mVehEnd; ++it) {
+    for (Entity** it = mVehBegin, **end = mVehEnd; it != end; ++it) {
         Entity* v = *it;
         if (!Active(v)) continue;
         if (v->GetInter()->type != 0) continue;
-        Entity** h = v->GetHostiles();
-        Entity** hb = (Entity**)((int*)h)[0];
-        Entity** he = (Entity**)((int*)h)[1];
-        for (Entity** p = hb; p != he; ++p) {
+        PairVec* hostiles = v->GetHostiles();
+        for (Entity** p = hostiles->begin, **pEnd = hostiles->end; p != pEnd; ++p) {
             Entity* e = *p;
             if (!e) continue;
             Entity* ev = e->Cast2(0x137e8e0);
             if (!ev) continue;
-            Entity* tgt = ev->pos508.GetOwnerObject();
+            Pos* theirs = &ev->pos508;
+            Entity* tgt = theirs->GetOwnerObject();
             if (!tgt) continue;
             Entity* owner = tgt->Cast2(0x17f243b);
             if (!owner) continue;
-            if (owner->GetPlayerID() == GetPlayerID() && IsValidFireTarget(&v->pos508, &ev->pos508)) {
+            if (owner->GetPlayerID() == GetPlayerID() && IsValidFireTarget(&v->pos508, theirs)) {
                 v->Order(ev, 1, 0);
                 break;
             }
@@ -234,8 +230,8 @@ void TribeAI::Update()
     }
 
     // 3. occasionally pick the nearest enemy vehicle to attack
-    bool lucky = sMathRandom.RandomUint32Uniform(20) == 0;
-    for (Entity** it = mVehBegin; it != mVehEnd; ++it) {
+    const bool lucky = sMathRandom.RandomUint32Uniform(20) == 0;
+    for (Entity** it = mVehBegin, **end = mVehEnd; it != end; ++it) {
         Entity* v = *it;
         if (!Active(v)) continue;
         if (v->GetInter()->type != 0) continue;
@@ -243,19 +239,21 @@ void TribeAI::Update()
         Entity* best = 0;
         float bestD = FLT_MAX;
         PairVec* empires = NounManager()->GetEmpires();
-        for (Entity** pe = empires->begin; pe != empires->end; ++pe) {
-            Entity* emp = *pe;
-            for (Entity** q = emp->vecBegin; q != emp->vecEnd; ++q) {
+        for (Entity** pe = empires->begin, **peEnd = empires->end; pe != peEnd; ++pe) {
+            PairVec* vehicles = &(*pe)->mVehicles;
+            for (Entity** q = vehicles->begin, **qEnd = vehicles->end; q != qEnd; ++q) {
                 Entity* e = *q;
                 if (!e) continue;
-                Entity* tgt = e->pos508.GetOwnerObject();
+                Pos* theirs = &e->pos508;
+                Entity* tgt = theirs->GetOwnerObject();
                 if (!tgt) continue;
                 Entity* owner = tgt->Cast2(0x17f243b);
                 if (!owner) continue;
                 if (owner->GetPlayerID() != GetPlayerID()) continue;
-                if (!IsValidFireTarget(&v->pos508, &e->pos508)) continue;
-                if (!v->CanOccupyTerrain(e->pos34.GetPos())) continue;
-                Vec3* a = e->pos34.GetPos();
+                if (!IsValidFireTarget(&v->pos508, theirs)) continue;
+                Pos* where = &e->pos34;
+                if (!v->CanOccupyTerrain(where->GetPos())) continue;
+                Vec3* a = where->GetPos();
                 Vec3* b = v->pos34.GetPos();
                 float dx = b->x - a->x, dy = b->y - a->y, dz = b->z - a->z;
                 float d = sqrtf(dz * dz + dy * dy + dx * dx);
@@ -269,67 +267,55 @@ void TribeAI::Update()
     }
 
     // 4. now and then send a vehicle to a city of the player's empire if nothing is defending
-    if (!mFlag8a) {
-        if (sMathRandom.RandomUint32Uniform(3) == 0) {
-            unsigned long long el = mTimer.GetElapsedTime();
-            if (el > 120000) {
-                int pe = NounManager()->GetPlayerEmpireOrMinus1();
-                int self = GetPlayerID();
-                if (RelationshipManager()->GetRelation(self, pe, 1) <= 1) {
-                    bool defended = false;
-                    int idle = 0;
-                    for (Entity** it = mVehBegin; it != mVehEnd; ++it) {
+    if (!mFlag8a && sMathRandom.RandomUint32Uniform(3) == 0 && mTimer.GetElapsedTime() > 120000) {
+        const int player = NounManager()->GetPlayerEmpireOrMinus1();
+        const int self = GetPlayerID();
+        RelMgr* relations = RelationshipManager();
+        if (relations->GetRelation(self, player, 1) <= 1) {
+            bool defended = false;
+            int idle = 0;
+            for (Entity** it = mVehBegin, **end = mVehEnd; it != end; ++it) {
+                Entity* v = *it;
+                if (!Active(v)) continue;
+                if (v->GetInter()->type == 0) ++idle;
+                if (v->GetInter()->type != 2 && v->GetInter()->type != 3) continue;
+                Entity* t = v->GetInter()->target;
+                if (t) {
+                    Entity* c = t->Cast(0xee9b2232);
+                    if (c && c->pos120.IsActive()) defended = true;
+                }
+                Entity* t2 = v->GetInter()->target;
+                if (!t2) continue;
+                Entity* u = t2->Cast(0x3d5c477);
+                if (!u) continue;
+                Entity* o = u->GetLinked();
+                if (!o) continue;
+                if (!o->Cast(0xee9b2232)) continue;
+                Entity* o2 = u->GetLinked();
+                Entity* c3 = o2 ? o2->Cast(0xee9b2232) : 0;
+                if (c3->pos120.IsActive()) defended = true;
+            }
+            if (!defended && idle > 0) {
+                Entity* best = 0;
+                int bestR = 0;
+                PairVec* cities = &NounManager()->GetGameDataVector((void*)FnD, (void*)FnC, (void*)FnB, (void*)FnA, 0x18c43e8)->vec;
+                const int n = (int)(cities->end - cities->begin);
+                for (int i = 0; i < n; ++i) {
+                    Entity* e = cities->begin[i];
+                    if (e->pos120.IsActive()) {
+                        const int r = (int)sMathRandom.RandomUint32Uniform(100) + 1;
+                        if (r > bestR) { best = e; bestR = r; }
+                    }
+                }
+                if (best) {
+                    for (Entity** it = mVehBegin, **end = mVehEnd; it != end; ++it) {
                         Entity* v = *it;
                         if (!Active(v)) continue;
-                        if (v->GetInter()->type == 0) ++idle;
-                        if (v->GetInter()->type != 2 && v->GetInter()->type != 3) continue;
-                        Entity* t = v->GetInter()->target;
-                        if (t) {
-                            Entity* c = t->Cast(0xee9b2232);
-                            if (c) {
-                                if (c->pos120.IsActive()) defended = true;
-                            }
-                        }
-                        Entity* t2 = v->GetInter()->target;
-                        if (t2) {
-                            Entity* u = t2->Cast(0x3d5c477);
-                            if (u) {
-                                Entity* o = u->GetLinked();
-                                if (o) {
-                                    if (o->Cast(0xee9b2232)) {
-                                        Entity* o2 = u->GetLinked();
-                                        Entity* c3 = o2 ? o2->Cast(0xee9b2232) : 0;
-                                        if (c3->pos120.IsActive()) defended = true;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (!defended && idle > 0) {
-                        Entity* best = 0;
-                        int bestR = 0;
-                        VecHolder* gd = NounManager()->GetGameDataVector((void*)FnD, (void*)FnC, (void*)FnB, (void*)FnA, 0x18c43e8);
-                        int n = gd->end - gd->begin;
-                        if (n > 0) {
-                            for (int i = 0; i < n; ++i) {
-                                Entity* e = gd->begin[i];
-                                if (e->pos120.IsActive()) {
-                                    int r = (int)sMathRandom.RandomUint32Uniform(100);
-                                    if (bestR < r + 1) { best = e; bestR = r + 1; }
-                                }
-                            }
-                            if (best) {
-                                for (Entity** it = mVehBegin; it != mVehEnd; ++it) {
-                                    Entity* v = *it;
-                                    if (!Active(v)) continue;
-                                    if (!v->CanTarget(best)) continue;
-                                    if (v->GetInter()->type != 0) continue;
-                                    mTimer.Restart();
-                                    v->Order(best, (v->mState != 0) + 2, 0);
-                                    break;
-                                }
-                            }
-                        }
+                        if (!v->CanTarget(best)) continue;
+                        if (v->GetInter()->type != 0) continue;
+                        mTimer.Restart();
+                        v->Order(best, (v->mState != 0) + 2, 0);
+                        break;
                     }
                 }
             }
@@ -337,41 +323,26 @@ void TribeAI::Update()
     }
 
     // 5. city C: keep two idle vehicles on it
-    if (mCityC) {
-        bool skip = false;
-        if (mCityA) {
-            if (!mFlag92) skip = true;
-            else if (mCityC->GetCivOf()->b8a == 0) {
-                if (mCityA->GetCivilization()->b8a != 0) skip = true;
+    if (mCityC && (!mCityA || (mFlag92 && (mCityC->GetCivOf()->b8a != 0 || mCityA->GetCivilization()->b8a == 0)))) {
+        int n = 0;
+        for (Entity** it = mVehBegin, **end = mVehEnd; it != end; ++it) {
+            Entity* v = *it;
+            if (!Active(v)) continue;
+            if (v->GetInter()->type == 1 && v->GetInter()->target == mCityC) ++n;
+        }
+        if (n < 2) {
+            for (Entity** it = mVehBegin, **end = mVehEnd; it != end; ++it) {
+                Entity* v = *it;
+                if (!Active(v)) continue;
+                if (!v->CanTargetCity(mCityC)) continue;
+                if (v->GetInter()->type != 0) continue;
+                v->Order(mCityC, 1, 0);
+                ++n;
+                if (n == 2) break;
             }
         }
-        if (!skip) {
-            int n = 0;
-            bool done = false;
-            if (mVehBegin != mVehEnd) {
-                for (Entity** it = mVehBegin; it != mVehEnd; ++it) {
-                    Entity* v = *it;
-                    if (!Active(v)) continue;
-                    if (v->GetInter()->type == 1) {
-                        if (v->GetInter()->target == mCityC) ++n;
-                    }
-                }
-                if (n > 1) done = true;
-            }
-            if (!done) {
-                for (Entity** it = mVehBegin; it != mVehEnd; ++it) {
-                    Entity* v = *it;
-                    if (!Active(v)) continue;
-                    if (!v->CanTargetCity(mCityC)) continue;
-                    if (v->GetInter()->type != 0) continue;
-                    v->Order(mCityC, 1, 0);
-                    ++n;
-                    if (n == 2) break;
-                }
-            }
-        }
-    } else {
-        for (Entity** it = mVehBegin; it != mVehEnd; ++it) {
+    } else if (!mCityC) {
+        for (Entity** it = mVehBegin, **end = mVehEnd; it != end; ++it) {
             Entity* v = *it;
             if (!Active(v)) continue;
             if (v->GetInter()->type != 1) continue;
@@ -384,7 +355,7 @@ void TribeAI::Update()
     // 6. city A
     if (mCityA) {
         int cntA = 0, cntB = 0;
-        for (Entity** it = mVehBegin; it != mVehEnd; ++it) {
+        for (Entity** it = mVehBegin, **end = mVehEnd; it != end; ++it) {
             Entity* v = *it;
             if (!v || v->mState != 0) continue;
             if (!v->CanTarget(mCityA)) continue;
@@ -395,42 +366,33 @@ void TribeAI::Update()
                     if (t && t->Cast(0x403df5f)) ++cntA;
                 }
             }
-            if (v->GetInter()->type == 2) {
-                if (v->GetInter()->target == mCityA) ++cntB;
-            }
+            if (v->GetInter()->type == 2 && v->GetInter()->target == mCityA) ++cntB;
         }
-        int size = (int)(mListEnd - mListBegin);
-        int x = GetLimit(0) - size;
-        int lim = mCityA->GetCapacity() + 3;
-        x = (x < lim) ? x : lim;
-        int k = NounManager()->GetCurrentTerrainSphere()->GetKind();
-        int vmax = (k == 1) ? 0xb : (k == 2) ? 0xf : 6;
-        int y = vmax - 1;
-        x = (y < x) ? y : x;
-        int r = GetSeed()->GetValue();
-        bool assign;
-        if (cntA + cntB < x) {
-            assign = false;
-            if (mCityA->GetCivilization()->b89 != 0) {
-                if (mCityA->GetCivilization()->b8e == 0) assign = true;
-            }
-        } else {
-            assign = true;
+        const int size = (int)(mListEnd - mListBegin);
+        const int avail = GetLimit(0) - size;
+        int limit = mCityA->GetCapacity() + 3;
+        limit = Min(limit, avail);
+        int vmax;
+        switch (NounManager()->GetCurrentTerrainSphere()->GetKind()) {
+        case 1: vmax = 0xb; break;
+        case 2: vmax = 0xf; break;
+        default: vmax = 6; break;
         }
-        if (assign && cntB < vmax) {
-            for (Entity** it = mVehBegin; it != mVehEnd; ++it) {
-                Entity* v = *it;
-                if (!v || v->mState != 0) continue;
-                if (!v->CanTarget(mCityA)) continue;
-                bool ok = false;
-                if (v->GetInter()->type == 0) ok = true;
-                else if (!mFlag92) {
-                    if (v->GetInter()->type == 1) {
+        const int most = vmax - 1;
+        limit = Min(limit, most);
+        const int r = GetSeed()->GetValue();
+        if (cntA + cntB >= limit || (mCityA->GetCivilization()->b89 != 0 && mCityA->GetCivilization()->b8e == 0)) {
+            if (cntB < vmax) {
+                for (Entity** it = mVehBegin, **end = mVehEnd; it != end; ++it) {
+                    Entity* v = *it;
+                    if (!v || v->mState != 0) continue;
+                    if (!v->CanTarget(mCityA)) continue;
+                    if (v->GetInter()->type != 0) {
+                        if (mFlag92) continue;
+                        if (v->GetInter()->type != 1) continue;
                         Entity* t = v->GetInter()->target;
-                        if (t && t->Cast(0x403df5f)) ok = true;
+                        if (!t || !t->Cast(0x403df5f)) continue;
                     }
-                }
-                if (ok) {
                     v->Order(mCityA, 2, 0);
                     v->SetCount(r);
                 }
@@ -441,84 +403,74 @@ void TribeAI::Update()
     // 7. city B
     if (mCityB) {
         int cntA = 0, cntB = 0;
-        for (Entity** it = mVehBegin; it != mVehEnd; ++it) {
+        for (Entity** it = mVehBegin, **end = mVehEnd; it != end; ++it) {
             Entity* v = *it;
             if (!v || v->mState != 1) continue;
             if (!v->CanTarget(mCityB)) continue;
             if (v->GetInter()->type == 0) ++cntA;
             if (v->GetInter()->type == 3) {
-                bool match = false;
                 Entity* t = v->GetInter()->target;
-                if (t) {
-                    Entity* u = t->Cast(0x3d5c477);
-                    if (u) {
-                        Entity* o = u->GetLinked();
-                        if (o && o->Cast(0xee9b2232)) {
-                            Entity* o2 = u->GetLinked();
-                            Entity* c3 = o2 ? o2->Cast(0xee9b2232) : 0;
-                            if (c3 == mCityB) match = true;
-                        }
-                    }
+                Entity* u;
+                Entity* o;
+                if (t && (u = t->Cast(0x3d5c477)) != 0 && (o = u->GetLinked()) != 0 && o->Cast(0xee9b2232)) {
+                    Entity* o2 = u->GetLinked();
+                    Entity* c3 = o2 ? o2->Cast(0xee9b2232) : 0;
+                    if (c3 == mCityB) { ++cntB; continue; }
                 }
-                if (!match) match = (v->GetInter()->target == mCityB);
-                if (match) ++cntB;
+                if (v->GetInter()->target == mCityB) ++cntB;
             }
         }
-        int size = (int)(mListEnd - mListBegin);
-        int x = GetLimit(1) - size;
-        int ft = (int)mCityB->GetFactor();
-        int base = mCityB->GetBase();
-        int lim = (base + ft) / 0x29 + 2;
-        x = (x < lim) ? x : lim;
-        int k = NounManager()->GetCurrentTerrainSphere()->GetKind();
-        int vmax = (k == 1) ? 0xb : (k == 2) ? 0xf : 6;
-        int y = vmax - 1;
-        x = (y < x) ? y : x;
-        int r = GetSeed()->GetValue();
-        bool skip = false;
-        if (cntA + cntB < x) {
-            if (mCityB->GetCivilization()->b89 == 0) skip = true;
-            else if (mCityB->GetCivilization()->b8f != 0) skip = true;
+        const int size = (int)(mListEnd - mListBegin);
+        const int avail = GetLimit(1) - size;
+        Entity* city = mCityB;
+        const int ft = (int)city->GetFactor();
+        int limit = (city->GetBase() + ft) / 0x29 + 2;
+        limit = Min(limit, avail);
+        int vmax;
+        switch (NounManager()->GetCurrentTerrainSphere()->GetKind()) {
+        case 1: vmax = 0xb; break;
+        case 2: vmax = 0xf; break;
+        default: vmax = 6; break;
         }
-        if (!skip && cntB < vmax) {
-            for (Entity** it = mVehBegin; it != mVehEnd; ++it) {
-                Entity* v = *it;
-                if (!v || v->mState != 1) continue;
-                if (!v->CanTarget(mCityB)) continue;
-                if (v->GetInter()->type != 0) continue;
-                v->Order(mCityB, 3, 0);
-                v->SetCount(r);
+        const int most = vmax - 1;
+        limit = Min(limit, most);
+        const int r = GetSeed()->GetValue();
+        if (cntA + cntB >= limit || (mCityB->GetCivilization()->b89 != 0 && mCityB->GetCivilization()->b8f == 0)) {
+            if (cntB < vmax) {
+                for (Entity** it = mVehBegin, **end = mVehEnd; it != end; ++it) {
+                    Entity* v = *it;
+                    if (!v || v->mState != 1) continue;
+                    if (!v->CanTarget(mCityB)) continue;
+                    if (v->GetInter()->type != 0) continue;
+                    v->Order(mCityB, 3, 0);
+                    v->SetCount(r);
+                }
             }
         }
     }
 
     // 8. idle vehicles: head for the best-scoring target in the list
-    for (Entity** it = mVehBegin; it != mVehEnd; ++it) {
+    for (Entity** it = mVehBegin, **end = mVehEnd; it != end; ++it) {
         Entity* v = *it;
         if (!Active(v)) continue;
         if (v->GetInter()->type != 0) continue;
-        int n = (int)(mListEnd - mListBegin);
+        const int n = (int)(mListEnd - mListBegin);
         Entity* best = 0;
         float bestScore = 0.0f;
         for (int i = 0; i < n; ++i) {
             Entity* o = mListBegin[i];
             if (!v->CanTarget(o)) continue;
-            Vec3* pv = v->pos34.GetPos();
-            Vec3* po = o->pos120.GetPos();
-            float dist = PlanetModel()->DistanceBetweenPoints(po, pv);
-            float score = (2.0f - dist / (PlanetModel()->GetRadius() * kRadiusScale)) * 100.0f;
-            if (bestScore < score) { best = o; bestScore = score; }
+            const float dist = PlanetModel()->DistanceBetweenPoints(o->pos120.GetPos(), v->pos34.GetPos());
+            const float score = (2.0f - dist / (PlanetModel()->GetRadius() * kRadiusScale)) * 100.0f;
+            if (score > bestScore) { best = o; bestScore = score; }
         }
         if (best) {
             Vec3* a = best->pos120.GetPos();
             Vec3* b = v->pos34.GetPos();
             float dx = b->x - a->x, dy = b->y - a->y, dz = b->z - a->z;
             float d = sqrtf(dz * dz + dy * dy + dx * dx);
-            if (120.0f < d) {
-                Vec3 p;
-                best->GetPoint(&p, v->mId);
-                v->MoveTo(p, 0);
-            }
+            if (d > 120.0f)
+                v->MoveTo(best->GetPoint(v->mId), 0);
         }
     }
 }
