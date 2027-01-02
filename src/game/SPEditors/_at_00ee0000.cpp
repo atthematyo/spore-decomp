@@ -1992,7 +1992,6 @@ struct RectF {
 struct ColorRGB_s00ee_9840 {
     float r, g, b;
     ColorRGB_s00ee_9840() {}
-    ColorRGB_s00ee_9840() {}
     ColorRGB_s00ee_9840(float a, float b_, float c) : r(a), g(b_), b(c) {}
     ColorRGB_s00ee_9840(const ColorRGB_s00ee_9840& o) : r(o.r), g(o.g), b(o.b) {}
 };
