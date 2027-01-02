@@ -1992,6 +1992,7 @@ struct RectF {
 struct ColorRGB_s00ee_9840 {
     float r, g, b;
     ColorRGB_s00ee_9840() {}
+    ColorRGB_s00ee_9840() {}
     ColorRGB_s00ee_9840(float a, float b_, float c) : r(a), g(b_), b(c) {}
     ColorRGB_s00ee_9840(const ColorRGB_s00ee_9840& o) : r(o.r), g(o.g), b(o.b) {}
 };
@@ -8757,6 +8758,38 @@ static inline void Lerp_eeaf00(ColorRGB_s00ee_9840& out, ColorRGB_s00ee_9840 a, 
 }
 static inline Entry* AsEntry_eeaf00(EntryCalls_eeaf00* p) { return (Entry*)p; }
 
+// The entry as View reaches it through its vtable.
+struct EntryCalls_eeaf00 {
+    virtual int  AddRef();                                                     // 0x00
+    virtual int  Release();                                                    // 0x04
+    virtual void V08(); virtual void V0c(); virtual void V10(); virtual void V14(); virtual void V18();
+    virtual void Setup(EA::UTFWin::IWindow* assetView, float pos, ColorRGB_s00ee_9840 color, View* owner);   // 0x1c
+    virtual void V20(); virtual void V24();
+    virtual void Show(int visible);                                            // 0x28
+};
+typedef EA::AutoRefCount<EntryCalls_eeaf00> EntryRef_eeaf00;
+// The entries as the vector of counted references they are; push_back as eastl writes it, the insert is out of line (0x00aea5d0).
+struct EntryRefs_eeaf00 : eastl::vector<EntryRef_eeaf00> {
+    __declspec(noalias) void DoInsertValue(EntryRef_eeaf00* position, const EntryRef_eeaf00& value);   // 0x00aea5d0
+    void push_back(const EntryRef_eeaf00& value)
+    {
+        if (mpEnd < mpCapacity)
+            ::new(mpEnd++) EntryRef_eeaf00(value);
+        else
+            DoInsertValue(mpEnd, value);
+    }
+};
+static inline EntryRefs_eeaf00& EntryRefsOf_eeaf00(View* view) { return *(EntryRefs_eeaf00*)&view->mEntriesBegin; }
+typedef ColorRGB_s00ee_9840 (__cdecl* ColorFromU32_eeaf00)(uint32_t);
+static inline float PosOf_eeaf00(const Entry* e) { return e->mPos; }
+static inline ColorRGB_s00ee_9840 ColorOf_eeaf00(const Entry* e) { return e->mColor; }
+static inline void Set_eeaf00(ColorRGB_s00ee_9840& out, const ColorRGB_s00ee_9840& v) { out.r = v.r; out.g = v.g; out.b = v.b; }
+static inline void Lerp_eeaf00(ColorRGB_s00ee_9840& out, ColorRGB_s00ee_9840 a, ColorRGB_s00ee_9840 b, float t)
+{
+    Set_eeaf00(out, Lerp(a, b, t));
+}
+static inline Entry* AsEntry_eeaf00(EntryCalls_eeaf00* p) { return (Entry*)p; }
+
 // @ 0x00eeaf00
 __declspec(noinline) void View::Rebuild(uint8_t notify)
 {
@@ -8792,7 +8825,7 @@ __declspec(noinline) void View::Rebuild(uint8_t notify)
             x = kOne;
             color = ColorOf_eeaf00(AsEntry_eeaf00(EntryRefsOf_eeaf00(this)[bestIdx - 1]));
         } else {
-            x = best * kHalf + AsEntry_eeaf00(EntryRefsOf_eeaf00(this)[bestIdx - 1])->mPos;
+            x = best * kHalf + PosOf_eeaf00(AsEntry_eeaf00(EntryRefsOf_eeaf00(this)[bestIdx - 1]));
             Lerp_eeaf00(color, AsEntry_eeaf00(EntryRefsOf_eeaf00(this)[bestIdx - 1])->mColor, AsEntry_eeaf00(EntryRefsOf_eeaf00(this)[bestIdx])->mColor, kHalf);
         }
         added = true;
