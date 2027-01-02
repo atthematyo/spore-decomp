@@ -3991,7 +3991,7 @@ static inline PenaltySet_s5c00& Penalty_s5c00(CAStar* self) { return *(PenaltySe
 // Whoever asked for the path: told whether one was found.
 struct PathOwner_s5c00 {
     virtual void v00();
-    virtual void OnPathDone(bool found);
+    virtual int OnPathDone(bool found);
 };
 // The scratch list of cells from the goal back to the start.
 struct PathKeys_s5c00 {
@@ -4019,6 +4019,7 @@ struct PathCallbacks_s5c00 {
     float (__cdecl* mHeuristic)(unsigned int cell, void* to, float lo, float hi);
 };
 static inline PathCallbacks_s5c00& Callbacks_s5c00(Chunk_s5c00* chunk) { return *(PathCallbacks_s5c00*)chunk->a1; }
+static inline unsigned int BitsOf_s5c00(const float& f) { return *(const unsigned int*)&f; }
 static __forceinline bool IsStraight_s5c00(unsigned int a, unsigned int b, unsigned int c)
 {
     return (a >> 17) == (b >> 17) && (b >> 17) == (c >> 17)
@@ -4048,8 +4049,7 @@ int CAStar::step()
                 curve->erase(curve->mpBegin, curve->mpEnd);
             PathOwner_s5c00* const owner = (PathOwner_s5c00*)chunk->owner;
             this->release(owner);
-            owner->OnPathDone(false);
-            return 0;
+            return owner->OnPathDone(false);
         }
         unsigned int a9 = (unsigned int)chunk->a9;
         if (a9 != this->mUsePenalty) {
@@ -4084,15 +4084,16 @@ int CAStar::step()
         if (u == 0x80) u = 0x7f;
         if (v == 0x80) v = 0x7f;
         unsigned int cell;      // never set: only its bit 16 goes into the key
-        unsigned int key = (((unsigned int)(v & 0xff) | ((unsigned int)face << 9)) << 8)
+        unsigned int key = (((unsigned int)(unsigned char)v | ((unsigned int)face << 9)) << 8)
                          | (cell & 0x10000)
-                         | (unsigned int)(u & 0xff);
+                         | (unsigned int)(unsigned char)u;
         unsigned int keys[9];
         keys[0] = key;
         GetCellNeighbours_s5c00(key, (float*)&keys[1]);
         int hole = -1;
-        for (int i = 0; i < 9; i++) {
-            const unsigned int k = keys[i];
+        const unsigned int* next = keys;
+        for (int i = 0; i < 9; i++, next++) {
+            const unsigned int k = *next;
             if (k == kNoNeighbour_s5c00) {
                 hole = i;
                 continue;
@@ -4100,14 +4101,14 @@ int CAStar::step()
             int cell = CellIndex_s5c00(k);
             float g = Callbacks_s5c00(chunk).mStepCost(chunk->a2, k);
             this->mpNodes[cell] = kRootParent_s5c00;
-            this->mpCostBits[cell] = FloatToBits_s5c00(g);
-            float f = Callbacks_s5c00(chunk).mHeuristic(keys[i], chunk->a3, chunk->lo, chunk->hi) + g;
+            this->mpCostBits[cell] = BitsOf_s5c00(g);
+            float f = Callbacks_s5c00(chunk).mHeuristic(*next, chunk->a3, chunk->lo, chunk->hi) + g;
             if (i > 4) {
                 const float least = BitsToFloat_s5c00(Least_s5c00(Open_s5c00(pathVec, ((i - 1) & 3) + 1).cost, Open_s5c00(pathVec, (i & 3) + 1).cost));
                 if (least > f)
                     f = least;
             }
-            Open_s5c00(pathVec, i).cost = FloatToBits_s5c00(f);
+            Open_s5c00(pathVec, i).cost = BitsOf_s5c00(f);
             Open_s5c00(pathVec, i).key = k;
         }
         if (hole != -1) {
