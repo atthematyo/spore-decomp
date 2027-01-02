@@ -178,9 +178,9 @@ static inline bool Blink17(float& t) {
   if (t < 10.0f) r = true;
   return r;
 }
-static inline bool Advance17(float& t, float dt) {
-  t = dt + t;
-  return Blink17(t);
+static inline bool Advance17(cCellGfx17* gfx, float dt) {
+  gfx->mField_940 += dt;
+  return Blink17(gfx->mField_940);
 }
 static void Show7c(void* w, bool v) {
   (*(void(__thiscall**)(void*, int, bool))((char*)Vt(w) + 0x7c))(w, 1, v);
@@ -210,7 +210,7 @@ void FUN_00e52d80(float dt) {
   bool cB = ((bool(__cdecl*)())FUN_00e52cd0)();
   Show7c(FindWin(0x5af4ae0), uA);
 
-  bool visA = cB && Advance17(CellGfx17()->mField_940, dt);
+  bool visA = cB && Advance17(CellGfx17(), dt);
   Show7c(FindWin(0x5af4ae1), visA);
 
   void* cm = SP_ConfigManager();
