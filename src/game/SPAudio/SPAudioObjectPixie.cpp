@@ -385,10 +385,36 @@ struct PdSys {
     virtual char Slot78(void* key, void* name, int a, int b);     // +0x78
 };
 
-struct TrackMember {
-    TrackMember(const TrackMember& o);   // 0x00a3d5b0
-    int d[5];
+struct PlugInRecord { int fields[3]; };
+
+struct TrackMember {                     // a vector of 12-byte records
+    PlugInRecord* mpBegin;
+    PlugInRecord* mpEnd;
+    PlugInRecord* mpCapacity;
+    int mAllocator[2];
+    TrackMember(const TrackMember& o);
 };
+struct PlugInRecordIt {
+    PlugInRecord* current;
+    explicit PlugInRecordIt(PlugInRecord* p) : current(p) {}
+};
+PlugInRecordIt UninitCopyPlugInRecords(PlugInRecordIt first, PlugInRecordIt last, PlugInRecordIt dest, VectorCopy::Tag);  // 0x00898b80
+
+// @ 0x00a3d5b0
+__declspec(noinline) TrackMember::TrackMember(const TrackMember& o)
+{
+    const unsigned n = o.mpEnd - o.mpBegin;
+    PlugInRecord* const p = n ? (PlugInRecord*)operator new[](n * sizeof(PlugInRecord), kEastlTag, 0, 0, kEastlFile, 0xd1) : 0;
+    mpBegin = p;
+    mpEnd = p;
+    mpCapacity = p + n;
+    VectorCopy::Tag tag;
+    PlugInRecordIt dest(mpBegin);
+    PlugInRecordIt last(o.mpEnd);
+    PlugInRecordIt first(o.mpBegin);
+    const PlugInRecordIt end = UninitCopyPlugInRecords(first, last, dest, tag);
+    mpEnd = end.current;
+}
 
 struct TrackEntryCopy {
     int a, b, c;

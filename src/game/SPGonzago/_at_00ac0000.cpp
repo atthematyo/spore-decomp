@@ -6684,6 +6684,7 @@ struct E12VVec {
     E12V* mpBegin;
     E12V* mpEnd;
     E12V* mpCapacity;
+    E12VVec(const E12VVec& x);
     E12V* DoRealloc(unsigned n, const E12V* first, const E12V* last);   // 0x00acaa50
     void DoDestroyValues(E12V* first, E12V* last);                     // 0x00ac8930
     __forceinline E12VVec& operator=(const E12VVec& x)
@@ -6720,6 +6721,17 @@ __declspec(noinline) E12V* E12VVec::DoRealloc(unsigned n, const E12V* first, con
     E12V* const p = n ? (E12V*)operator new[](n * sizeof(E12V), kAllocTagSimulator, 0, 0, kEastlAllocFile, 0xd1) : 0;
     reinterpret_cast<E12VUninitCopyFn>(static_cast<void* (__cdecl*)(void**, PairIter, PairIter, void*)>(&FUN_00ac94c0))(E12VIt<const E12V*>(first), E12VIt<const E12V*>(last), E12VIt<E12V*>(p), E12VTag());
     return p;
+}
+
+// @ 0x00aca9d0
+E12VVec::E12VVec(const E12VVec& x)
+{
+    const unsigned n = x.mpEnd - x.mpBegin;
+    E12V* const p = n ? (E12V*)operator new[](n * sizeof(E12V), kAllocTagSimulator, 0, 0, kEastlAllocFile, 0xd1) : 0;
+    mpBegin = p;
+    mpEnd = p;
+    mpCapacity = p + n;
+    mpEnd = E12VUCP(x.mpBegin, x.mpEnd, mpBegin);
 }
 
 // @ 0x00acbd90
