@@ -129,14 +129,11 @@ public:
         this->mpEnd = this->mpCapacity;
     }
     __forceinline SpVector(size_type n, const T& value) {
-        T* const first = DoAllocate(n);
-        T* const last = first + n;
-        this->mpBegin = first;
-        this->mpCapacity = last;
-        T* p = first;
-        for (size_type i = 0; i < n; ++i)
-            *p++ = value;
-        this->mpEnd = last;
+        this->mpBegin = DoAllocate(n);
+        this->mpEnd = this->mpBegin;
+        this->mpCapacity = this->mpBegin + n;
+        FillNTrivial(this->mpBegin, n, value);
+        this->mpEnd = this->mpBegin + n;
     }
     ~SpVector() {
         if (this->mpBegin && ((int*)this->mpBegin)[-1])
@@ -244,6 +241,32 @@ void SpVector<T>::DoInsertValues(T* position, size_type n, const T& value)
         T* pNewEnd = CopyTrivial(this->mpBegin, position, pNewData);
         FillNTrivial(pNewEnd, n, value);
         pNewEnd = CopyTrivial(position, this->mpEnd, pNewEnd + n);
+        if (this->mpBegin)
+            EASTL_allocator_deallocate(this->mpBegin);
+        this->mpBegin = pNewData;
+        this->mpEnd = pNewEnd;
+        this->mpCapacity = pNewData + nNewSize;
+    }
+}
+
+template <typename T>
+void SpVector<T>::DoInsertValue(T* position, const T& value)
+{
+    if (this->mpEnd != this->mpCapacity) {
+        const T* pValue = &value;
+        if ((pValue >= position) && (pValue < this->mpEnd))
+            ++pValue;
+        ::new (this->mpEnd) T(*(this->mpEnd - 1));
+        CopyBackwardTrivial(position, this->mpEnd - 1, this->mpEnd);
+        *position = *pValue;
+        ++this->mpEnd;
+    } else {
+        const size_type nPrevSize = (size_type)(this->mpEnd - this->mpBegin);
+        const size_type nNewSize = GetNewCapacity(nPrevSize);
+        T* const pNewData = DoAllocate(nNewSize);
+        T* pNewEnd = CopyTrivial(this->mpBegin, position, pNewData);
+        ::new (pNewEnd) T(value);
+        pNewEnd = CopyTrivial(position, this->mpEnd, ++pNewEnd);
         if (this->mpBegin)
             EASTL_allocator_deallocate(this->mpBegin);
         this->mpBegin = pNewData;
@@ -2936,8 +2959,7 @@ void CreateEdges(SP::cMeshData* mesh)
         corners.resize_inline(numOut);
         SP::cEltArrayRef newIndices((int)corners.size(), corners.data(), 4, 4, 0, false);
         CopyEltArray(&newIndices, &mesh->mSections.mpBegin[s].mVertIndices);
-        const int end = numOut;
-        remap.push_back(end);
+        remap.push_back(numOut);
 
         SpVector<int> prims;
         FindPrimitives(mesh, &prims, s, 0, -1);
