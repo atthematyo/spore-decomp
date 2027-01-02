@@ -42,10 +42,11 @@ To build and compare, from the repository root:
 
 - File: `src/game/UTFSpore_Win32/RenderUtils.cpp`
 - Flags: `/O2 /MD /Gy /TP /GS- /arch:SSE /fp:fast /Isrc/game/include`
-- State: 1462 / 1462 bytes, 280 lines, shape 118. BltEdgeStretch (0x0095d000) in the same file is exact and has the same structure.
-- What matters and should stay: the bands are guarded by `right - left > 0.0f`; bottom and right of the inner rectangle are computed before left and top.
-- What differs: the original loads both image sizes through an integer register first, and for left and top loads the slice value and multiplies it by the tile size, while ours multiplies the tile size in place. It also loads 0.5f twice. In the bands after the corners, mostly which value is reloaded.
-- Tried: about 1,000 combinations of declaration order, integer, float and point pairs for the sizes, in-place steps, constructor or member-by-member rectangles, and middle and edge helpers. Filling the band rectangles member by member, in another order, has not been tried.
+- State: 1462 / 1462 bytes, 337 of 337 instructions, 6 lines differ, all in the centre draw at the end. Frame and every register agree.
+- What brought it there: (1) the eight draw calls use two block-local rectangles that are filled member by member, the uv rectangle first and the destination second (constructor temporaries let the compiler load several values before storing). (2) Sizes go through integer locals, in the sibling's order (width, tile width, then height, tile height), with `float du = 0.0f, dv = 0.0f;` declared before the border copy. (3) The top of the source is a by-value local for the height, and the uv mapping reads `src.mTop` again. (4) The inner rectangle is computed bottom, right, top, left into four locals and then built in member order.
+- What differs: after the last band call the original reloads top, left, zero, bottom and ours reloads bottom first; and the original loads sx after it has built the zero offset on the stack, ours before.
+- Tried without effect on these 6 lines: five spellings of the centre condition, the two points as temporaries, named locals in both orders or declared before the condition, seven spellings of the second band condition and three of the first, declaration place of the two rectangles.
+- Forced allocation stops at 7 lines (only `order` left), so it is not recorded as equivalent yet.
 
 ## 0x00a3e4c0, Pixie::ReadSlot
 
