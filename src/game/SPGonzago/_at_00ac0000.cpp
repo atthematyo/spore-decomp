@@ -3994,9 +3994,22 @@ struct PathOwner_s5c00 {
     virtual void OnPathDone(bool found);
 };
 // The scratch list of cells from the goal back to the start.
-struct PathKeys_s5c00 : FixedKeyVec_s5c00 {
-    PathKeys_s5c00() {}
+struct PathKeys_s5c00 {
+    unsigned int* mpBegin;
+    unsigned int* mpEnd;
+    unsigned int* mpCapacity;
+    void* mPad0;
+    unsigned int* mpPoolBegin;
+    void* mPad1;
+    unsigned int mBuffer[257];
+    PathKeys_s5c00() { mpPoolBegin = mBuffer; mpBegin = mpEnd = mBuffer; mpCapacity = mpBegin + 256; }
+    ~PathKeys_s5c00() { if (mpBegin && mpBegin != mpPoolBegin) operator delete[](mpBegin); }
+    void DoInsertValue(unsigned int* position, const unsigned int& value) { ((FixedKeyVec_s5c00*)this)->DoAssignValues(position, &value); }
 };
+struct PlanetSurface_s5c00 { Vec3 SurfacePoint(const Vec3& direction); };   // 0x00b81630, the result through a hidden pointer
+static inline void PushPoint_s5c00(Chunk_s5c00* chunk, const Rec3C& point) { ((CurveVec_s5c00*)chunk->param6)->push_back((const CurvePoint_s5c00*)&point); }
+struct IteratorTagBase_s5c00 {};
+struct IteratorTag_s5c00 : IteratorTagBase_s5c00 {};
 // The callbacks a request carries (Chunk_s5c00::a1).
 struct PathCallbacks_s5c00 {
     void* m00;
@@ -4006,7 +4019,7 @@ struct PathCallbacks_s5c00 {
     float (__cdecl* mHeuristic)(unsigned int cell, void* to, float lo, float hi);
 };
 static inline PathCallbacks_s5c00& Callbacks_s5c00(Chunk_s5c00* chunk) { return *(PathCallbacks_s5c00*)chunk->a1; }
-static inline bool IsStraight_s5c00(unsigned int a, unsigned int b, unsigned int c)
+static __forceinline bool IsStraight_s5c00(unsigned int a, unsigned int b, unsigned int c)
 {
     return (a >> 17) == (b >> 17) && (b >> 17) == (c >> 17)
         && (((a & 0xff) == (b & 0xff) && (b & 0xff) == (c & 0xff))
@@ -4115,12 +4128,11 @@ int CAStar::step()
         CurveVec_s5c00* curve = (CurveVec_s5c00*)chunk->param6;
         if (curve != 0) {
             curve->erase(curve->mpBegin, curve->mpEnd);
-            FixedKeyVec_s5c00 path;
+            PathKeys_s5c00 path;
+            Vec3 dir;
             unsigned int k = Open_s5c00(pathVec, 0).key & ~0x10000u;
             if (chunk->flag != 0) {
-                CurvePoint_s5c00 cp;
-                cp.ctor((const Vec3*)chunk->a3);
-                ((CurveVec_s5c00*)chunk->param6)->push_back(&cp);
+                PushPoint_s5c00(chunk, Rec3C(*(const Vec3f*)chunk->a3));
             }
             while (k != kRootParent_s5c00) {
                 if (path.mpEnd < path.mpCapacity) {
@@ -4128,7 +4140,7 @@ int CAStar::step()
                     if (place)
                         *place = k;
                 } else {
-                    path.DoAssignValues(path.mpEnd, &k);
+                    path.DoInsertValue(path.mpEnd, k);
                 }
                 if (this->mUsePenalty != 0) {
                     unsigned char zero = 0;
@@ -4143,41 +4155,28 @@ int CAStar::step()
             int prev = 0;
             if (count > 0) {
                 unsigned int k0 = path.mpBegin[0];
-                Vec3 dir;
                 DirToVec3_s5c00(k0 >> 17, k0 & 0xff, (k0 >> 8) & 0xff, &dir);
-                Vec3 pos;
-                Vec3* got = ((PlanetModelGet_s5c00*)SP::PlanetModel())->GetPoint(&pos, &dir);
-                CurvePoint_s5c00 cp;
-                cp.ctor(got);
-                ((CurveVec_s5c00*)chunk->param6)->push_back(&cp);
+                PushPoint_s5c00(chunk, Rec3C((const Vec3f&)((PlanetSurface_s5c00*)SP::PlanetModel())->SurfacePoint(dir)));
                 for (int i = 2; i < count; ++i) {
                     const unsigned int kprev = path.mpBegin[prev];
                     const unsigned int kcur = path.mpBegin[i - 1];
                     const unsigned int knext = path.mpBegin[i];
                     if (!(i - prev < 5 && IsStraight_s5c00(kprev, kcur, knext))) {
                         prev = i - 1;
-                        Vec3 mdir;
-                        DirToVec3_s5c00(kcur >> 17, kcur & 0xff, (kcur >> 8) & 0xff, &mdir);
-                        Vec3 mpos;
-                        const PathPoint_s5c00 point(*((PlanetModelGet_s5c00*)SP::PlanetModel())->GetPoint(&mpos, &mdir));
-                        ((CurveVec_s5c00*)chunk->param6)->push_back((const CurvePoint_s5c00*)&point);
+                        DirToVec3_s5c00(kcur >> 17, kcur & 0xff, (kcur >> 8) & 0xff, &dir);
+                        PushPoint_s5c00(chunk, Rec3C((const Vec3f&)((PlanetSurface_s5c00*)SP::PlanetModel())->SurfacePoint(dir)));
                     }
                 }
                 if (count > 1) {
                     unsigned int klast = path.mpEnd[-1];
-                    Vec3 ldir;
-                    DirToVec3_s5c00(klast >> 17, klast & 0xff, (klast >> 8) & 0xff, &ldir);
-                    Vec3 lpos;
-                    const PathPoint_s5c00 point(*((PlanetModelGet_s5c00*)SP::PlanetModel())->GetPoint(&lpos, &ldir));
-                    ((CurveVec_s5c00*)chunk->param6)->push_back((const CurvePoint_s5c00*)&point);
+                    DirToVec3_s5c00(klast >> 17, klast & 0xff, (klast >> 8) & 0xff, &dir);
+                    PushPoint_s5c00(chunk, Rec3C((const Vec3f&)((PlanetSurface_s5c00*)SP::PlanetModel())->SurfacePoint(dir)));
                 }
             }
-            ReverseCurve_s5c00(((CurveVec_s5c00*)chunk->param6)->mpBegin, ((CurveVec_s5c00*)chunk->param6)->mpEnd);
+            ((void (__cdecl*)(CurvePoint_s5c00*, CurvePoint_s5c00*, IteratorTag_s5c00))reverse_4970)(((CurveVec_s5c00*)chunk->param6)->mpBegin, ((CurveVec_s5c00*)chunk->param6)->mpEnd, IteratorTag_s5c00());
             g_167a22c = (unsigned int)(((CurveVec_s5c00*)chunk->param6)->mpEnd - ((CurveVec_s5c00*)chunk->param6)->mpBegin);
             if (g_1565bf8 != 0)
                 RelaxPath_s5c00(chunk->param6, chunk->a1);
-            if (path.mpBegin != 0 && path.mpBegin != path.mpPoolBegin)
-                operator delete[](path.mpBegin);
         }
         *(unsigned char*)&g_167a230 = 1;
     } else {
