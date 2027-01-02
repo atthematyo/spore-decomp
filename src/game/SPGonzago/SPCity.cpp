@@ -19627,11 +19627,11 @@ extern "C" void FUN_00be45b0(SP::cCivilization* civFilter, int ownerFilter) thro
   Buildings_s00be45b0& list = (Buildings_s00be45b0&)NounsOf(SP::NounManager())->GetGameDataVector(
       (tMakeDataVector)&CreateBuildingVector, (tDataVectorFn)&ClearBuildingVector,
       (tDataVectorAddFn)&FUN_00be2e60, (tNounFilterFn)&IsBuildingNoun, 0x24270c5)->mObjects;
-  const int n = (int)list.size();
   SubsystemRefs_s00be45b0 vec;
   vec.mpBegin = 0;
   vec.mpEnd = 0;
   vec.mpCapacity = 0;
+  const int n = (int)list.size();
   for (int i = 0; i < n; ++i) {
     Building_s00be45b0* elem = list[i];
     if (ownerFilter != 0) {
