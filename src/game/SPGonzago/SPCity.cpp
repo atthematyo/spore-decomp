@@ -12198,6 +12198,11 @@ struct cSpawnCircle_s00bdca30 : cActionCircle_s00bdca30 {
 static __forceinline float LenSq_ca30(const cSPVector3& v) { float r = v.x * v.x; r += v.z * v.z; r += v.y * v.y; return r; }
 static __forceinline float Len_ca30(const cSPVector3& v) { return (float)sqrt((double)LenSq_ca30(v)); }
 static __forceinline cSPVector3 AddR_ca30(const SpawnV3_ca30& a, const cSPVector3& b) { return cSPVector3(a.x + b.x, a.y + b.y, a.z + b.z); }
+static __forceinline const cSPVector3& AsV3_ca30(const Vec3_s00bdca30& p) { return *(const cSPVector3*)&p; }
+static __forceinline cSPVector3 Mul2_ca30(const Vector3& a, float s) { return cSPVector3(a.x * s, a.y * s, a.z * s); }
+static __forceinline cSPVector3 Unit2_ca30(const Vector3& v) { return Mul2_ca30(v, 1.0f / sqrtf(v.x * v.x + v.y * v.y + v.z * v.z + kSqrtEpsilon_s00bd_a190)); }
+static __forceinline cSPVector3 UnitV_ca30(Vector3 v) { return Mul2_ca30(v, 1.0f / sqrtf(v.x * v.x + v.y * v.y + v.z * v.z + kSqrtEpsilon_s00bd_a190)); }
+static inline Vector3 Copy_ca30(const cSPVector3& a) { Vector3 d; d.x = a.x; d.y = a.y; d.z = a.z; return d; }
 // @ 0x00bdca30
 cSPVector3 SP::cCity::GetVehicleSpawnPoint(SP::eVehicleLocomotion kind)
 {
@@ -12213,9 +12218,7 @@ cSPVector3 SP::cCity::GetVehicleSpawnPoint(SP::eVehicleLocomotion kind)
         Vec3_s00bdca30 gate;
         mpWalls->GetGatePosition(&gate, 0);
         mpWalls->GetCenter(&c);
-        Vec3_s00bdca30 n;
-        Nrm_s00bdca30(n, gate.x - c.x, gate.y - c.y, gate.z - c.z);
-        Set_ca30(def, Add_ca30(Mul_ca30(*(const cSPVector3*)&n, g_f1470f1c), gate));
+        Set_ca30(def, Add_ca30(Mul2_ca30(Unit2_ca30(Difference_bd94a0(AsV3_ca30(gate), AsV3_ca30(c))), g_f1470f1c), gate));
         break;
     }
     case SP::kVehicleWater: {
@@ -12232,7 +12235,7 @@ cSPVector3 SP::cCity::GetVehicleSpawnPoint(SP::eVehicleLocomotion kind)
     }
     mpWalls->GetCenter(&c);
     Vec3_s00bdca30 dir;
-    Set_ca30(dir, Norm_ca30(Sub_ca30(def, c)));
+    Set_ca30(dir, Unit2_ca30(Difference_bd94a0(AsV3_ca30(def), AsV3_ca30(c))));
     cSpawnCircle_s00bdca30 circle;
     Set_ca30(c, Add_ca30(Mul_ca30(*(const cSPVector3*)&dir, kEmitScale), c));
     circle.SetAtCenter(&c, kSpawnCircleRadius, &dir, 0.0f);
@@ -12254,11 +12257,7 @@ cSPVector3 SP::cCity::GetVehicleSpawnPoint(SP::eVehicleLocomotion kind)
                 continue;
         } else if (kind == SP::kVehicleAir) {
             float s = FUN_00c9eb60_s00bdca30();
-            Vec3_s00bdca30 n;
-            Nrm_s00bdca30(n, pos.x, pos.y, pos.z);
-            pos.x = n.x * s + pos.x;
-            pos.y = n.y * s + pos.y;
-            pos.z = n.z * s + pos.z;
+            Set_ca30(pos, Add_ca30(Mul2_ca30(Unit2_ca30(AsV3_ca30(pos)), s), pos));
         }
         float slotR = circle.mSlotRadius;
         if (mpWalls) {
