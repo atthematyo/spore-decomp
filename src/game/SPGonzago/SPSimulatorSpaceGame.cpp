@@ -2963,12 +2963,10 @@ struct V3 {
     V3 operator*(float s) const { return V3(x * s, y * s, z * s); }
     V3 operator-() const { return V3(-x, -y, -z); }
 };
+__forceinline float LenSq(float x, float y, float z) { return x * x + y * y + z * z; }
 __forceinline float GapSquared(const Vector3& a, const Vector3& b)
 {
-    const float dx = a.x - b.x;
-    const float dy = a.y - b.y;
-    const float dz = a.z - b.z;
-    return dx * dx + dy * dy + dz * dz;
+    return LenSq(a.x - b.x, a.y - b.y, a.z - b.z);
 }
 inline V3 Cross(const V3& a, const V3& b) { return V3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
 struct V3Ops {
@@ -3062,9 +3060,10 @@ bool cSPSimulatorSpaceGame_s0100_77e0::UpdateInterceptorUFO(cSPGameDataUFO_s0100
 
     switch (SdfGetUniverseContext()) {
     case 2: {
+        void* const properties = ((SdfUniverse*)::g_16dc798)->mpPropList;
         float range = 10.0f;
-        SdfGetFloatProperty(((SdfUniverse*)::g_16dc798)->mpPropList, 0x55e7dad, &range);
-        range = range * range;
+        SdfGetFloatProperty(properties, 0x55e7dad, &range);
+        range *= range;
 
         bool leave = false;
         if (abandon || player->mCombatant.GetDamageState() == 2 || (!hostile && !atWar)) {
