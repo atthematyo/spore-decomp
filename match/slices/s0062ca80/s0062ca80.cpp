@@ -91,17 +91,36 @@ void* __fastcall FUN_0062cdb0(void* self, char flag) {
 
 void* operator new(size_t size, const char* pName, int flags, unsigned debugFlags, const char* pFile, int line);
 
-struct Vec3 { float x, y, z; };
+struct AxisVec {
+  float x, y, z;
+  AxisVec(float x_, float y_, float z_) : x(x_), y(y_), z(z_) {}
+  AxisVec(const AxisVec& o) : x(o.x), y(o.y), z(o.z) {}
+};
+struct Vec3 {
+  float x, y, z;
+  Vec3() {}
+  Vec3(const AxisVec& v) : x(v.x), y(v.y), z(v.z) {}
+  Vec3& operator=(const AxisVec& v) { x = v.x; y = v.y; z = v.z; return *this; }
+  Vec3(float x_, float y_, float z_) : x(x_), y(y_), z(z_) {}
+  void Set(float x_, float y_, float z_) { x = x_; y = y_; z = z_; }
+};
+inline Vec3 operator-(const Vec3& a, const Vec3& b) { return Vec3(a.x - b.x, a.y - b.y, a.z - b.z); }
+inline Vec3 operator+(const Vec3& a, const Vec3& b) { return Vec3(a.x + b.x, a.y + b.y, a.z + b.z); }
+inline Vec3 operator*(const Vec3& a, float s) { return Vec3(a.x * s, a.y * s, a.z * s); }
+inline Vec3 Cross(const Vec3& a, const AxisVec& b) { return Vec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
+inline float Length(const Vec3& v) { return sqrtf(v.x * v.x + v.y * v.y + v.z * v.z); }
 struct Quat { float x, y, z, w; };
 
-Vec3* __cdecl Normalize(Vec3* out, const Vec3* in);                       // 0x436ce0
-Vec3* __cdecl RotateByQuat(Vec3* out, const Vec3* v, const Quat* q);      // 0x59aed0
-float __cdecl SignedDot(const Vec3* a, const Vec3* b, const Vec3* axis);  // 0x69b760
+Vec3 __cdecl Normalize(const Vec3& in);                                   // 0x436ce0
+AxisVec __cdecl RotateByQuat(const Vec3& v, const Quat& q);                  // 0x59aed0
+float __cdecl SignedDot(const Vec3* a, const Vec3* b, const AxisVec* axis);  // 0x69b760
 
-extern const Vec3 kUp;    // 0x15f70e8
-extern const Vec3 kFwd;   // 0x15f7164
-extern const float kZeroA; // 0x1485378
-extern const float kZeroB; // 0x1522600
+static float sPi = 3.14159274f;          // 0x1522600
+static AxisVec sAxisA(1.0f, 0.0f, 0.0f);   // 0x1522610
+static AxisVec sAxisB(0.0f, 1.0f, 0.0f);   // 0x152261c
+static AxisVec sAxisC(0.0f, 0.0f, 1.0f);   // 0x1522628
+static AxisVec kFwd = sAxisB;   // 0x15f7164
+static AxisVec kUp = sAxisC;    // 0x15f70e8
 
 struct RefCountObj {
   virtual void slot0();
@@ -207,7 +226,7 @@ static __forceinline void ClearList(PathVec& v) {
 }
 
 // @ 0x0062cb20  SP::cSPPlayMode_Creature::NewPath
-PathT* __stdcall FUN_0062cb20(const Vec3* pos, float speed, char type, float reached) {
+PathT* PlayModeCreature::NewPath(const Vec3* pos, float speed, char type, float reached) {
   PathT* o = (PathT*)operator new(0x2c, "Casual", 0, 0, 0, 0);
   if (o != 0) {
     o->mnRefCount = 0;
@@ -354,7 +373,7 @@ bool PlayModeCreature::MoveTo(int, int, bool go, bool follow) {
     if (Empty(mPathList)) return false;
     float spd = mData->mMovementSpeed;
     float rot = mData->mRotationSpeed;
-    if (spd != kZeroA) {
+    if (spd != 0.0f) {
       mSaveSpeed = spd;
       mSaveRot = rot;
       mPlayMode->StopWalk(mAnimCreature, mCreatureID);
@@ -367,44 +386,35 @@ bool PlayModeCreature::MoveTo(int, int, bool go, bool follow) {
   PlayModeCreature* other = mPlayMode->mCreatures.mpBegin[0].p;
   if (follow && !Empty(other->mPathList)) {
     if (!Empty(mPathList) && mPathList.mpBegin[0].p->mType == 1) return true;
-    Vec3 v30, v24, v18, v3c, tmp;
-    AnimData* od = other->mData;
-    v18 = od->mActualPosition;
-    v24 = other->mPathList.mpBegin[0].p->mTarget;
-    v30.x = v24.x - v18.x;
-    v30.y = v24.y - v18.y;
-    v30.z = 0.0f;
-    v30 = *Normalize(&v24, &v30);
-    v24.x = v30.y * kUp.z - kUp.y * v30.z;
-    v24.y = kUp.x * v30.z - v30.x * kUp.z;
-    v24.z = v30.x * kUp.y - v30.y * kUp.x;
-    v24 = *Normalize(&v30, &v24);
-    v3c = mData->mActualPosition;
-    v18.x = v3c.x - v18.x;
-    v18.y = v3c.y - v18.y;
-    v18.z = 0.0f;
-    v18 = *Normalize(&v30, &v18);
-    v30 = kFwd;
-    v30 = *RotateByQuat(&tmp, &v30, &other->mAnimCreature->mRotation);
-    v30 = *Normalize(&tmp, &v30);
-    float dot = SignedDot(&v30, &v18, &kUp);
-    float rad = other->mCollisionRadius + mCollisionRadius;
-    float ox = v24.x * rad, oy = v24.y * rad, oz = v24.z * rad;
-    float nx, ny, nz;
-    if (kZeroB <= dot) {
-      ny = v3c.y - oy; nx = v3c.x - ox; nz = v3c.z - oz;
-    } else {
-      ny = v3c.y + oy; nx = v3c.x + ox; nz = v3c.z + oz;
+    Vec3 otherPos = other->mData->mActualPosition;
+    Vec3 target = other->mPathList.mpBegin[0].p->mTarget;
+    Vec3 dir = target - otherPos;
+    dir.z = 0.0f;
+    dir = Normalize(dir);
+    Vec3 side = Cross(dir, kUp);
+    side = Normalize(side);
+    Vec3 pos = mData->mActualPosition;
+    Vec3 toMe = pos - otherPos;
+    toMe.z = 0.0f;
+    toMe = Normalize(toMe);
+    Vec3 fwd = kFwd;
+    fwd = RotateByQuat(fwd, other->mAnimCreature->mRotation);
+    fwd = Normalize(fwd);
+    float dot = SignedDot(&fwd, &toMe, &kUp);
+    Vec3 offset = side * (other->mCollisionRadius + mCollisionRadius);
+    Vec3 newPos;
+    if (dot < sPi)
+      newPos.Set(offset.x + pos.x, offset.y + pos.y, offset.z + pos.z);
+    else
+      newPos.Set(pos.x - offset.x, pos.y - offset.y, pos.z - offset.z);
+    if (Length(newPos) > 5.0f) {
+      const Vec3 twice = offset * 2.0f;
+      if (dot < sPi)
+        newPos.Set(pos.x - twice.x, pos.y - twice.y, pos.z - twice.z);
+      else
+        newPos.Set(twice.x + pos.x, twice.y + pos.y, twice.z + pos.z);
     }
-    if (5.0f < sqrtf(ny * ny + (nz * nz + nx * nx))) {
-      if (kZeroB <= dot) {
-        ny = oy * 2.0f + v3c.y; nx = ox * 2.0f + v3c.x; nz = oz * 2.0f + v3c.z;
-      } else {
-        ny = v3c.y - oy * 2.0f; nx = v3c.x - ox * 2.0f; nz = v3c.z - oz * 2.0f;
-      }
-    }
-    v3c.x = nx; v3c.y = ny; v3c.z = nz;
-    PathT* np = NewPath(&v3c, 2.0f, 0, 0.2f);
+    PathT* np = NewPath(&newPos, 2.0f, 0, 0.2f);
     if (np) {
       np->mType = 1;
       np->mPriority = 1;
@@ -430,8 +440,8 @@ bool PlayModeCreature::MoveTo(int, int, bool go, bool follow) {
     } while (i < (unsigned)((((char*)mPathList.mpEnd - (char*)mPathList.mpBegin) >> 2) - 1));
   }
   PathT* sp = mPathList.mpBegin[i].p;
-  unsigned char type = sp->mType;
-  unsigned char prio = sp->mPriority;
+  unsigned type = sp->mType;
+  unsigned prio = sp->mPriority;
   float speed = sp->mSpeed;
   mPath->SetPositionOffset(cur.x, cur.y);
   BlockOthers();
@@ -439,23 +449,16 @@ bool PlayModeCreature::MoveTo(int, int, bool go, bool follow) {
   if (mPath->FindPath(cur.x, cur.y, sp->mTarget.x, sp->mTarget.y)) {
     ClearList(mPathList);
     mPath->StartPath();
-    float z = 0.0f;
+    Vec3 point;
+    point.z = 0.0f;
     bool done;
     do {
-      Vec3 pt;
-      done = mPath->GetNextPathPoint(&pt);
-      float px = pt.x, py = pt.y;
-      if (px != cur.x || py != cur.y || cur.z != 0.0f) {
-        PathT* o = new ("Casual", 0, 0, 0, 0) PathT();
-        o->mTarget.x = px;
-        o->mSpeed = speed;
-        o->mTarget.y = py;
-        o->mTarget.z = z;
-        o->mType = 0;
-        o->mReached = 0.2f;
-        o->mPriority = 0;
-        o->mCount = 0;
-        o->mRoom = 0;
+      Vec3 raw;
+      done = mPath->GetNextPathPoint(&raw);
+      point.x = raw.x;
+      point.y = raw.y;
+      if (point.x != cur.x || point.y != cur.y || point.z != cur.z) {
+        PathT* o = NewPath(&point, speed, 0, 0.2f);
         if (done) {
           o->mType = type;
           o->mPriority = prio;
@@ -478,9 +481,7 @@ bool PlayModeCreature::MoveTo(int, int, bool go, bool follow) {
     mPathInWaiting.p->mRoom = mPathList.mpBegin[i].p->mRoom;
     PathT* s2 = mPathList.mpBegin[i].p;
     PathT* d2 = mPathInWaiting.p;
-    d2->mTeleport.x = s2->mTeleport.x;
-    d2->mTeleport.y = s2->mTeleport.y;
-    d2->mTeleport.z = s2->mTeleport.z;
+    d2->mTeleport = s2->mTeleport;
     mPathInWaiting.p->mCount = mPathList.mpBegin[i].p->mCount;
     mPathWaitTime = 0.5f;
   } else {
