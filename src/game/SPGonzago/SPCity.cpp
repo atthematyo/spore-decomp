@@ -12247,9 +12247,7 @@ cSPVector3 SP::cCity::GetVehicleSpawnPoint(SP::eVehicleLocomotion kind)
     ((cPlanetModel_s00bdca30*)SP::PlanetModel())->Refresh();
     for (int i = 0; i < nSlots; ++i) {
         Vec3_s00bdca30 pos;
-        pos.x = circle.mSlotsBegin[i].pos.x;
-        pos.y = circle.mSlotsBegin[i].pos.y;
-        pos.z = circle.mSlotsBegin[i].pos.z;
+        Set_ca30(pos, AsV3_ca30(circle.mSlotsBegin[i].pos));
         pos = ((cPlanetModel_s00bdca30*)SP::PlanetModel())->ClampToSurface(pos);
         if (kind == SP::kVehicleWater) {
             mpWalls->GetCenter(&c);
@@ -12275,7 +12273,7 @@ cSPVector3 SP::cCity::GetVehicleSpawnPoint(SP::eVehicleLocomotion kind)
                 blocked = true;
         }
         if (!blocked)
-            return cSPVector3(pos.x, pos.y, pos.z);
+            return AsV3_ca30(pos);
     }
     return cSPVector3(def.x, def.y, def.z);
 }
