@@ -9141,32 +9141,49 @@ void __fastcall FUN_00b7d810(PieEditor* self, int /*edx unused*/, int /*a2*/, in
 }
 
 
+struct ResKey_b7daf0 { uint32_t instance; uint32_t type; uint32_t group; };
+struct ListIt_b7daf0 { ListNode_s00b7daf0* node; ListIt_b7daf0() {} ListIt_b7daf0(ListNode_s00b7daf0* n) : node(n) {} ListIt_b7daf0(const ListIt_b7daf0& o) : node(o.node) {} };
+typedef ListIt_b7daf0* (__cdecl *FindIt_b7daf0)(ListIt_b7daf0*, ListIt_b7daf0, ListIt_b7daf0, void**);
+struct PropOut_b7daf0 {
+    cPropertyList_s00b7daf0* p;
+    PropOut_b7daf0() : p(0) {}
+    ~PropOut_b7daf0() { if (p) p->Release(); }
+    cPropertyList_s00b7daf0** Out() { if (p) { cPropertyList_s00b7daf0* t = p; p = 0; t->Release(); } return &p; }
+};
+struct PropHold_b7daf0 { cPropertyList_s00b7daf0* p; PropHold_b7daf0* __thiscall Init(cPropertyList_s00b7daf0* obj); };
+struct PlanetRef_b7daf0 {
+    IPlanet_s00b7daf0* p;
+    PlanetRef_b7daf0(IPlanet_s00b7daf0* q) : p(q) { if (p) p->AddRef(); }
+    ~PlanetRef_b7daf0() { if (p) p->Release(); }
+};
 // @ 0x00b7daf0
 void __thiscall cPlanetRegistry_s00b7daf0::FUN_00b7daf0(IPlanet_s00b7daf0* planet) {
-  if (((CtxSource_s00b7daf0*)planet)->GetCtx()->instance == 0)
+  IPlanet_s00b7daf0* p = planet;
+  if (((CtxSource_s00b7daf0*)p)->GetCtx()->instance == 0)
     return;
-  if (((CtxSource_s00b7daf0*)planet)->GetCtx()->state == 0)
+  if (((CtxSource_s00b7daf0*)p)->GetCtx()->state == 0)
     return;
 
-  PlanetCtx_s00b7daf0* ctx = ((CtxSource_s00b7daf0*)planet)->GetCtx();
-  uint32_t key = ctx->instance;
-  uint32_t s1 = (ctx->state & 0xffff28ff) | 0x2800;
-  uint32_t s2 = (s1 & 0xe7ffffff) | 0x7000000;
+  ResKey_b7daf0 k1 = *(const ResKey_b7daf0*)((CtxSource_s00b7daf0*)p)->GetCtx();
+  k1.type = 0;
+  uint32_t s1 = (k1.group & 0xffff28ff) | 0x2800;
+  ResKey_b7daf0 k2 = k1;
+  k2.group = (s1 & 0xe7ffffff) | 0x7000000;
   s1 &= 0xe0ffffff;
-
-  if (GetUniverseContext() != 0 || SP_GetActivePlanet() != (void*)planet) {
-    if (PMgr_s00b7daf0()->HasResource(key, s1) &&
-        PMgr_s00b7daf0()->HasResource(key, s2)) {
+  bool foreign = GetUniverseContext() != 0 || SP_GetActivePlanet() != (void*)p;
+  if (foreign) {
+    if (PMgr_s00b7daf0()->HasResource(k1.instance, s1) &&
+        PMgr_s00b7daf0()->HasResource(k2.instance, k2.group)) {
       PropRef_s00b7daf0 propsA;
-      PMgr_s00b7daf0()->OpenProperties(key, s1, propsA.AsPPTypeParam());
+      PMgr_s00b7daf0()->OpenProperties(k1.instance, s1, propsA.AsPPTypeParam());
       PropRef_s00b7daf0 propsB;
       PMgr_s00b7daf0()->OpenProperties(0x752f1cd8, g_156b588_s00b7daf0, propsB.AsPPTypeParam());
       if (propsA && propsB) {
-        PropKey_s00b7daf0 k1 = { 0, 0, 0 };
-        PropKey_s00b7daf0 k2 = { 0, 0, 0 };
-        bool ok1 = SP_GetPropertyAsKey(propsA, 0xf9efbb, &k1);
-        bool ok2 = SP_GetPropertyAsKey(propsB, 0xf9efbb, &k2);
-        if (ok1 && ok2 && k1.f0 != k2.f0)
+        PropKey_s00b7daf0 idA = { 0, 0, 0 };
+        bool okA = SP_GetPropertyAsKey(propsA, 0xf9efbb, &idA);
+        PropKey_s00b7daf0 idB = { 0, 0, 0 };
+        bool okB = SP_GetPropertyAsKey(propsB, 0xf9efbb, &idB);
+        if (okA && okB && idA.f0 != idB.f0)
           return;
       }
     }
@@ -9175,38 +9192,43 @@ void __thiscall cPlanetRegistry_s00b7daf0::FUN_00b7daf0(IPlanet_s00b7daf0* plane
       ((cPlanetModel_s00b7daf0*)SP::PlanetModel())->mpISphere->c();
   }
 
-  if (mCurrent == planet)
+  if (planet == mCurrent)
     return;
-  ListNode_s00b7daf0* found;
-  if (*((FindNodeFn_s00b7daf0)FUN_00d61ce0)(&found, mList.next, (ListNode_s00b7daf0*)&mList, (void**)&planet) != (ListNode_s00b7daf0*)&mList)
+  ListIt_b7daf0 found;
+  if (((FindIt_b7daf0)FUN_00d61ce0)(&found, ListIt_b7daf0(mList.next), ListIt_b7daf0((ListNode_s00b7daf0*)&mList), (void**)&planet)->node != (ListNode_s00b7daf0*)&mList)
     return;
 
-  PropRef_s00b7daf0 props;
-  PMgr_s00b7daf0()->OpenProperties(0x752f1cd8, g_156b588_s00b7daf0, props.AsPPTypeParam());
+  PropOut_b7daf0 props;
+  PMgr_s00b7daf0()->OpenProperties(0x752f1cd8, g_156b588_s00b7daf0, props.Out());
 
-  if (!PMgr_s00b7daf0()->HasResource(key, s1)) {
+  if (!PMgr_s00b7daf0()->HasResource(k1.instance, s1)) {
     cPropertyList_s00b7daf0* list = new ("Terrain/PlanetImpostor/ImpostorPropertyList", 0, 0, 0, 0)
         cPropertyList_s00b7daf0("PlanetImpostor");
-    PropRef_s00b7daf0 ref(list);
-    if (props != 0)
-      ref->SetParent(props);
-    PMgr_s00b7daf0()->StoreProperties(ref, key, s1);
+    PropHold_b7daf0 hold;
+    hold.Init(list);
+    cPropertyList_s00b7daf0* ref = hold.p;
+    if (props.p != 0)
+      ref->SetParent(props.p);
+    PMgr_s00b7daf0()->StoreProperties(ref, k1.instance, s1);
+    if (ref)
+      ref->Release();
   }
 
-  if (!PMgr_s00b7daf0()->HasResource(key, s2)) {
+  if (!PMgr_s00b7daf0()->HasResource(k2.instance, k2.group)) {
     cPropertyList_s00b7daf0* list = new ("Terrain/PlanetImpostor/AtmospherePropertyList", 0, 0, 0, 0)
         cPropertyList_s00b7daf0("PlanetImpostorAtmosphere");
-    PropRef_s00b7daf0 ref(list);
-    if (props != 0)
-      ref->SetParent(props);
-    PMgr_s00b7daf0()->StoreProperties(ref, key, s2);
+    PropHold_b7daf0 hold;
+    hold.Init(list);
+    cPropertyList_s00b7daf0* ref = hold.p;
+    if (props.p != 0)
+      ref->SetParent(props.p);
+    PMgr_s00b7daf0()->StoreProperties(ref, k2.instance, k2.group);
+    if (ref)
+      ref->Release();
   }
 
-  if (planet)
-    planet->AddRef();
-  mList.push_back(&mList, (void**)&planet);
-  if (planet)
-    planet->Release();
+  PlanetRef_b7daf0 keep(planet);
+  mList.push_back(&mList, (void**)&keep);
 }
 
 // @ 0x00b7dec0
