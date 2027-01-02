@@ -5378,42 +5378,70 @@ public:
 // ---- items of slice s00c12310 end
 
 // ---- items of slice s00c12640 begin (TODO(rewrite): local stubs, replace by canonical classes)
+inline cSPVector3& cSPVector3::operator=(const RwVector3& v) { x = v.x; y = v.y; z = v.z; return *this; }
+// The vector operators of the ranged attack update.
+namespace ranged_attack_vectors {
+inline RwVector3 operator+(const RwVector3& a, const RwVector3& b)
+{
+    RwVector3 result;
+    result.x = a.x + b.x;
+    result.y = a.y + b.y;
+    result.z = a.z + b.z;
+    return result;
+}
+inline RwVector3 operator-(const RwVector3& a, const RwVector3& b)
+{
+    RwVector3 result;
+    result.x = a.x - b.x;
+    result.y = a.y - b.y;
+    result.z = a.z - b.z;
+    return result;
+}
+inline cSPVector3 operator*(const RwVector3& a, float s) { return cSPVector3(a.x * s, a.y * s, a.z * s); }
+inline cSPVector3 Cross(const RwVector3& a, const RwVector3& b)
+{
+    return cSPVector3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+}
+inline float SquaredLength(const RwVector3& v) { return v.x * v.x + v.y * v.y + v.z * v.z; }
+inline float Length(const RwVector3& v) { return sqrtf(v.x * v.x + v.y * v.y + v.z * v.z); }
+}  // namespace ranged_attack_vectors
 struct BoundingBox {
-    Vector3Ops mMin;
-    Vector3Ops mMax;
+    cSPVector3 mMin;
+    cSPVector3 mMax;
     BoundingBox();                                   // 0x00576b40
     void Set(const BoundingBox& other);              // 0x00571d60
 };
 struct Transform_s00c1_2640 {
     unsigned short mFlags;     // bit0 scaled, bit1 rotated, bit2 translated
     unsigned short mVersion;
-    Vector3Ops mPos;
+    cSPVector3 mPos;
     float mScale;
     Matrix3 mRot;
 
     Transform_s00c1_2640();                                     // 0x00434040
-    void SetOffsetOutOfLine(const Vector3Ops& v);       // 0x00571d40
-    void SetOffset(const Vector3Ops& v) { mFlags |= 4; mVersion++; mPos = v; }
+    void SetOffsetOutOfLine(const cSPVector3& v);       // 0x00571d40
+    void SetOffset(const cSPVector3& v) { mFlags |= 4; mVersion++; mPos = v; }
     void SetScale(float s) { mScale = s; mVersion++; }
     void SetRotation(const Matrix3& m) { mRot = m; mFlags |= 2; mVersion++; }
 };
 template <typename T> inline const T& Min(const T& a, const T& b) { return (b < a) ? b : a; }
-static inline Vector3Ops normalized_safe(const Vector3Ops& v)
+static inline cSPVector3 normalized_safe(const cSPVector3& v)
 {
-    Vector3Ops out;
+    cSPVector3 out;
     SP::normalized_safe((RwVector3*)&out, (const RwVector3*)&v);   // 0x00449c20
     return out;
 }
-static inline Vector3Ops Vector3_Normalize(const Vector3Ops& v)
+static inline cSPVector3 Vector3_Normalize(const cSPVector3& v)
 {
-    Vector3Ops out;
+    cSPVector3 out;
     Vector3_Normalize((cSPVector3*)&out, (const cSPVector3*)&v);   // 0x00436ce0
     return out;
 }
 Matrix3 Matrix3FromFacingAndUp(const Vector3Ops& facing, const Vector3Ops& up);          // 0x0069b440
-extern "C" Matrix3 FUN_00afa0c0(const Vector3Ops& x, const Vector3Ops& y, const Vector3Ops& z) throw(...);     // 0x00afa0c0
-Vector3Ops RotateVector_s00c1_2640(const Vector3Ops& v, const RwQuaternion& q);                       // 0x0059aed0
-extern const Vector3Ops kUpAxis;                // 0x0168db54
+Matrix3 Matrix3FromFacingAndUp(const cSPVector3& facing, const cSPVector3& up);          // 0x0069b440
+extern "C" Matrix3 FUN_00afa0c0(const cSPVector3& x, const cSPVector3& y, const cSPVector3& z) throw(...);     // 0x00afa0c0
+cSPVector3 RotateVector_s00c1_2640(const cSPVector3& v, const RwQuaternion& q);                       // 0x0059aed0
+extern const cSPVector3 kUpAxis;                // 0x0168db54
 static const uint32_t kGameDataUFO = 0x18ebadc;
 namespace EA {
 namespace Swarm {
@@ -5435,7 +5463,7 @@ struct VisualEffectRef {
 };
 namespace nSPCreatureAnim {
 struct creature_instance_data_s00c1_2640 {
-    void HitBody(int a, const Vector3Ops* impulse, int b, int c, float d);   // 0x009bb680
+    void HitBody(int a, const cSPVector3* impulse, int b, int c, float d);   // 0x009bb680
 };
 }
 struct cAnimatedCreature_s00c1_2640 {
@@ -5470,11 +5498,11 @@ struct cCreatureAbility_s00c1_2640 {
 };
 struct cSpatialObject_s00c1_2640 {
     PV8 PV2 PV
-    virtual const Vector3Ops& GetPosition();            // +0x2c
+    virtual const cSPVector3& GetPosition();            // +0x2c
     virtual const RwQuaternion& GetOrientation();      // +0x30
     virtual float GetScale();                        // +0x34
     PV8 PV
-    virtual Vector3Ops GetDirection();                  // +0x5c
+    virtual cSPVector3 GetDirection();                  // +0x5c
     PV2
     virtual const BoundingBox& GetLocalExtents();    // +0x68
     virtual BoundingBox GetBoundingBox();           // +0x6c
@@ -5510,8 +5538,8 @@ struct cRangedAttack {                               // 0x34
     bool mbAlwaysHit;
     bool mbHoming;                                   // +0x01
     int mState;                                      // +0x04 (1 moving, 2 hit)
-    Vector3Ops mPosition;                               // +0x08
-    Vector3Ops mVelocity;                               // +0x14
+    cSPVector3 mPosition;                               // +0x08
+    cSPVector3 mVelocity;                               // +0x14
     uint32_t mAttackIndex;                           // +0x20
     float mDistanceTraveled;                         // +0x24
     cCombatant_s00c1_2640* mpTarget;                            // +0x28
@@ -5519,7 +5547,15 @@ struct cRangedAttack {                               // 0x34
     VisualEffectRef mpHitEffect;                     // +0x30
     void Reset();                                    // 0x00c0f490
 };
+struct cTargetCreature;
+struct cCombatant_s00c1_2640;
+static inline cTargetCreature* ToCreature(cCombatant_s00c1_2640* object);
 struct bitset88 {
+    void clear(uint32_t i)
+    {
+        uint32_t& word = mWord[i >> 5];
+        word &= ~(1u << (i & 31));
+    }
     uint32_t mWord[3];
     bool any() const
     {
@@ -5542,12 +5578,16 @@ struct bitset88 {
         }
     }
 };
+static inline cTargetCreature* ToCreature(cCombatant_s00c1_2640* object)
+{
+    return object ? (cTargetCreature*)object->Cast(0xce9f6639) : 0;
+}
 float __cdecl FUN_00d38a30(int a, struct cSPCreatureBase* creature);          // 0x00d38a30
 struct cCreatureBase_s00c1_2640 {
     PV8 PV8 PV8 PV8 PV8 PV4
     virtual uint32_t GetAbilitiesCount();            // +0xb0
     virtual cCreatureAbility_s00c1_2640* GetAbility(int index);                         // +0xb4
-    virtual void OnRangedAttackHit(cCombatant_s00c1_2640* target, int abilityIndex, Vector3Ops* hitPosition);  // +0xb8
+    virtual void OnRangedAttackHit(cCombatant_s00c1_2640* target, int abilityIndex, cSPVector3* hitPosition);  // +0xb8
     uint32_t pad04[0x2f];
     cSpatialObject_s00c1_2640 mSpatial;                         // +0xc0
     uint32_t padC4[0x2cd];
@@ -5562,6 +5602,148 @@ struct cCreatureBase_s00c1_2640 {
     void UpdateAbilities(float deltaTime);           // 0x00c15310
 };
 // ---- items of slice s00c12640 end
+
+// @ 0x00c12640
+void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
+{
+    using namespace ranged_attack_vectors;
+    if (!mInUseRangedAttackBits.any())
+        return;
+    float rangeScale = FUN_00d38a30(0, (::cSPCreatureBase*)this);
+    float gravity = SP::PlanetModel()->GetGravityConstant();
+    bitset88 pending = mInUseRangedAttackBits;
+
+    for (uint32_t i = 0; pending.any() && i < 4; i++) {
+        if (!pending.test(i))
+            continue;
+        pending.reset(i);
+        cRangedAttack* attack = &mRangedAttacks[i];
+
+        cCombatant_s00c1_2640* target = attack->mpTarget;
+        cTargetCreature* creature = ToCreature(target);
+        cSpatialObject_s00c1_2640* targetSpatial = target ? target->ToSpatialObject() : 0;
+
+        bool bRemove;
+        switch (attack->mState) {
+        case 1:
+            if (creature && (creature->mbB5E || !creature->mb135)) {
+                bRemove = true;
+            } else {
+                bRemove = false;
+                BoundingBox box;
+                float boxScale = 1.0f;
+                cSPVector3 aim;
+                if (targetSpatial) {
+                    cGameData_s00c1_2640* gameData;
+                    if (target && (gameData = target->ToGameData()) != 0 && gameData->GetNounID() == kGameDataUFO)
+                        boxScale = gameData->mSpatial.GetScale();
+                    box.Set(targetSpatial->GetBoundingBox());
+                    // scale the box about its centre
+                    cSPVector3 center((box.mMax.x + box.mMin.x) * 0.5f, (box.mMax.y + box.mMin.y) * 0.5f,
+                                   (box.mMax.z + box.mMin.z) * 0.5f);
+                    box.mMin = (box.mMin - center) * boxScale + center;
+                    box.mMax = (box.mMax - center) * boxScale + center;
+                    aim = (box.mMax + box.mMin) * 0.5f;
+                } else {
+                    cSpatialObject_s00c1_2640* self = &mSpatial;
+                    const BoundingBox& extents = self->GetLocalExtents();
+                    cSPVector3 up = normalized_safe(self->GetPosition()) * extents.mMax.z;
+                    cSPVector3 ahead = self->GetDirection() * 10.0f;
+                    aim = ahead + self->GetPosition() + up;
+                }
+
+                cSPVector3 delta = aim - attack->mPosition;
+                float len = Length(delta) + 1e-8f;
+                cSPVector3 dir = delta * (1.0f / len);
+                cCreatureAbility_s00c1_2640* ability = GetAbility(attack->mAttackIndex);
+                float step = Min(ability->mSpeed * deltaTime, len);
+                attack->mDistanceTraveled += step;
+
+                cSPVector3 newPos;
+                if (!attack->mbHoming || !targetSpatial) {
+                    // ballistic step under planet gravity
+                    cSPVector3 up = normalized_safe(attack->mPosition);
+                    float g = gravity * deltaTime;
+                    attack->mVelocity.x += up.x * g;
+                    attack->mVelocity.y += up.y * g;
+                    attack->mVelocity.z += up.z * g;
+                    newPos.x = attack->mVelocity.x * deltaTime + attack->mPosition.x;
+                    newPos.y = deltaTime * attack->mVelocity.y + attack->mPosition.y;
+                    newPos.z = attack->mVelocity.z * deltaTime + attack->mPosition.z;
+                    attack->mbHoming = SquaredLength(newPos) < SquaredLength(aim);
+                }
+                if (attack->mbHoming) {
+                    cSPVector3 from;
+                    if (attack->mpTrailEffect) {
+                        Transform_s00c1_2640 t;
+                        from = attack->mpTrailEffect->GetTransform(t).mPos;
+                    } else
+                        from = attack->mPosition;
+                    newPos = dir * step + from;
+                }
+                if (attack->mpTrailEffect) {
+                    Transform_s00c1_2640 t;
+                    t.SetOffset(newPos);
+                    Transform_s00c1_2640 current;
+                    t.SetScale(attack->mpTrailEffect->GetTransform(current).mScale);
+                    t.SetRotation(Matrix3FromFacingAndUp(Vector3_Normalize(dir), Vector3_Normalize(newPos)));
+                    attack->mpTrailEffect->SetTransform(t);
+                }
+
+                if (targetSpatial && newPos.x >= box.mMin.x && box.mMax.x >= newPos.x && newPos.y >= box.mMin.y &&
+                    box.mMax.y >= newPos.y && newPos.z >= box.mMin.z && box.mMax.z >= newPos.z) {
+                    // cylinder test around the target's up axis
+                    cSPVector3 axis = RotateVector_s00c1_2640(kUpAxis, targetSpatial->GetOrientation());
+                    const cSPVector3& targetPos = targetSpatial->GetPosition();
+                    cSPVector3 rel = newPos - targetPos;
+                    float along = rel.z * axis.z + rel.y * axis.y + rel.x * axis.x;
+                    cSPVector3 perp = rel - axis * along;
+                    float radius = targetSpatial->GetFootprintRadius() * boxScale;
+                    if (radius * radius >= SquaredLength(perp)) {
+                        attack->mState = 2;
+                        if (attack->mpTrailEffect)
+                            attack->mpTrailEffect->Stop(0);
+                        if (((cEffectsManager*)SP::EffectsManager())->CreateVisualEffect(ability->mImpactEffectID, 0,
+                                                                 attack->mpHitEffect.AsPPTypeParam())) {
+                            Transform_s00c1_2640 t;
+                            t.SetOffsetOutOfLine(attack->mPosition);
+                            cSPVector3 up = Vector3_Normalize(targetSpatial->GetPosition());
+                            cSPVector3 side = Cross(dir, up);
+                            t.SetRotation(FUN_00afa0c0(dir, up, side));
+                            attack->mpHitEffect.mpObject->SetTransform(t);
+                            attack->mpHitEffect.mpObject->Start(0);
+                        }
+                        if (creature && !creature->IsDead()) {
+                            cSPVector3 impulse = dir * ability->mDamage * 1000000.0f;
+                            creature->mpAnimatedCreature->mpInstanceData->HitBody(0, &impulse, 0, 0, 1.5f);
+                        }
+                        OnRangedAttackHit(target, attack->mAttackIndex, &newPos);
+                    }
+                } else {
+                    float reach = mSpatial.GetFootprintRadius() * 2.0f;
+                    if (targetSpatial)
+                        reach = targetSpatial->GetFootprintRadius() + reach;
+                    if (attack->mDistanceTraveled >
+                        (ability->mRushingRange + ability->mRange) * rangeScale + reach + 3.0f)
+                        bRemove = true;
+                }
+                attack->mPosition = newPos;
+            }
+            break;
+        case 2:
+            bRemove = !attack->mpHitEffect.mpObject || !attack->mpHitEffect.mpObject->IsRunning();
+            break;
+        default:
+            continue;
+        }
+
+        if (bRemove) {
+            mInUseRangedAttackBits.reset(i);
+            attack->Reset();
+        }
+    }
+}
+
 
 // ---- items of slice s00c14350 begin (TODO(rewrite): local stubs, replace by canonical classes)
 extern float gF_13eb1bc;         // 0x13eb1bc  duration for animation-mode 2
@@ -11798,148 +11980,6 @@ int cSPCreatureBase_s00c1_2310::GetBestAttack(const AbilityBits* typeBits, float
         }
     }
     return bestIndex;
-}
-
-// @ 0x00c12640
-void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
-{
-    if (!mInUseRangedAttackBits.any())
-        return;
-    float rangeScale = FUN_00d38a30(0, (::cSPCreatureBase*)this);
-    float gravity = SP::PlanetModel()->GetGravityConstant();
-    bitset88 pending = mInUseRangedAttackBits;
-
-    cRangedAttack* attack = &mRangedAttacks[0];
-    for (uint32_t i = 0; pending.any() && i < 4; i++, attack++) {
-        if (!pending.test(i))
-            continue;
-        uint32_t word = i >> 5;
-        uint32_t clearMask = ~(1 << (i & 31));
-        pending.mWord[word] &= clearMask;
-
-        cCombatant_s00c1_2640* target = attack->mpTarget;
-        cTargetCreature* creature = target ? (cTargetCreature*)target->Cast(0xce9f6639) : 0;
-        cSpatialObject_s00c1_2640* targetSpatial = target ? target->ToSpatialObject() : 0;
-
-        bool bRemove;
-        switch (attack->mState) {
-        case 1:
-            if (creature && (creature->mbB5E || !creature->mb135)) {
-                bRemove = true;
-            } else {
-                bRemove = false;
-                BoundingBox box;
-                float boxScale = 1.0f;
-                Vector3Ops aim;
-                if (targetSpatial) {
-                    cGameData_s00c1_2640* gameData;
-                    if (target && (gameData = target->ToGameData()) != 0 && gameData->GetNounID() == kGameDataUFO)
-                        boxScale = gameData->mSpatial.GetScale();
-                    box.Set(targetSpatial->GetBoundingBox());
-                    // scale the box about its centre
-                    Vector3Ops center((box.mMax.x + box.mMin.x) * 0.5f, (box.mMax.y + box.mMin.y) * 0.5f,
-                                   (box.mMax.z + box.mMin.z) * 0.5f);
-                    box.mMin = (box.mMin - center) * boxScale + center;
-                    box.mMax = (box.mMax - center) * boxScale + center;
-                    aim = (box.mMax + box.mMin) * 0.5f;
-                } else {
-                    cSpatialObject_s00c1_2640* self = &mSpatial;
-                    const BoundingBox& extents = self->GetLocalExtents();
-                    Vector3Ops up = normalized_safe(self->GetPosition()) * extents.mMax.z;
-                    Vector3Ops ahead = self->GetDirection() * 10.0f;
-                    aim = ahead + self->GetPosition() + up;
-                }
-
-                Vector3Ops delta = aim - attack->mPosition;
-                float len = delta.Length() + 1e-8f;
-                Vector3Ops dir = delta * (1.0f / len);
-                cCreatureAbility_s00c1_2640* ability = GetAbility(attack->mAttackIndex);
-                float step = Min(ability->mSpeed * deltaTime, len);
-                attack->mDistanceTraveled += step;
-
-                Vector3Ops newPos;
-                if (!attack->mbHoming || !targetSpatial) {
-                    // ballistic step under planet gravity
-                    Vector3Ops up = normalized_safe(attack->mPosition);
-                    float g = gravity * deltaTime;
-                    attack->mVelocity.x += up.x * g;
-                    attack->mVelocity.y += up.y * g;
-                    attack->mVelocity.z += up.z * g;
-                    newPos.x = attack->mVelocity.x * deltaTime + attack->mPosition.x;
-                    newPos.y = deltaTime * attack->mVelocity.y + attack->mPosition.y;
-                    newPos.z = attack->mVelocity.z * deltaTime + attack->mPosition.z;
-                    attack->mbHoming = newPos.SquaredLength() < aim.SquaredLength();
-                }
-                if (attack->mbHoming) {
-                    Vector3Ops from;
-                    if (attack->mpTrailEffect) {
-                        Transform_s00c1_2640 t;
-                        from = attack->mpTrailEffect->GetTransform(t).mPos;
-                    } else
-                        from = attack->mPosition;
-                    newPos = dir * step + from;
-                }
-                if (attack->mpTrailEffect) {
-                    Transform_s00c1_2640 t;
-                    t.SetOffset(newPos);
-                    Transform_s00c1_2640 current;
-                    t.SetScale(attack->mpTrailEffect->GetTransform(current).mScale);
-                    t.SetRotation(Matrix3FromFacingAndUp(Vector3_Normalize(dir), Vector3_Normalize(newPos)));
-                    attack->mpTrailEffect->SetTransform(t);
-                }
-
-                if (targetSpatial && newPos.x >= box.mMin.x && box.mMax.x >= newPos.x && newPos.y >= box.mMin.y &&
-                    box.mMax.y >= newPos.y && newPos.z >= box.mMin.z && box.mMax.z >= newPos.z) {
-                    // cylinder test around the target's up axis
-                    Vector3Ops axis = RotateVector_s00c1_2640(kUpAxis, targetSpatial->GetOrientation());
-                    const Vector3Ops& targetPos = targetSpatial->GetPosition();
-                    Vector3Ops rel = newPos - targetPos;
-                    float along = rel.z * axis.z + rel.y * axis.y + rel.x * axis.x;
-                    Vector3Ops perp = rel - axis * along;
-                    float radius = targetSpatial->GetFootprintRadius() * boxScale;
-                    if (radius * radius >= perp.SquaredLength()) {
-                        attack->mState = 2;
-                        if (attack->mpTrailEffect)
-                            attack->mpTrailEffect->Stop(0);
-                        if (((cEffectsManager*)SP::EffectsManager())->CreateVisualEffect(ability->mImpactEffectID, 0,
-                                                                 attack->mpHitEffect.AsPPTypeParam())) {
-                            Transform_s00c1_2640 t;
-                            t.SetOffsetOutOfLine(attack->mPosition);
-                            Vector3Ops up = Vector3_Normalize(targetSpatial->GetPosition());
-                            Vector3Ops side = Cross(dir, up);
-                            t.SetRotation(FUN_00afa0c0(dir, up, side));
-                            attack->mpHitEffect.mpObject->SetTransform(t);
-                            attack->mpHitEffect.mpObject->Start(0);
-                        }
-                        if (creature && !creature->IsDead()) {
-                            Vector3Ops impulse = dir * ability->mDamage * 1000000.0f;
-                            creature->mpAnimatedCreature->mpInstanceData->HitBody(0, &impulse, 0, 0, 1.5f);
-                        }
-                        OnRangedAttackHit(attack->mpTarget, attack->mAttackIndex, &newPos);
-                    }
-                } else {
-                    float reach = mSpatial.GetFootprintRadius() * 2.0f;
-                    if (targetSpatial)
-                        reach = targetSpatial->GetFootprintRadius() + reach;
-                    if (attack->mDistanceTraveled >
-                        (ability->mRushingRange + ability->mRange) * rangeScale + reach + 3.0f)
-                        bRemove = true;
-                }
-                attack->mPosition = newPos;
-            }
-            break;
-        case 2:
-            bRemove = !attack->mpHitEffect.mpObject || !attack->mpHitEffect.mpObject->IsRunning();
-            break;
-        default:
-            continue;
-        }
-
-        if (bRemove) {
-            mInUseRangedAttackBits.mWord[word] &= clearMask;
-            attack->Reset();
-        }
-    }
 }
 
 // @ 0x00c13340
