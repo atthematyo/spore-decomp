@@ -3676,13 +3676,13 @@ bool TE::TerrainEditorStub_s00f68d50::LoadBuffersForQuadBrush(const Vec3_s00f68d
     const unsigned char* axes = gCubeFaceAxes[face >> 1];
     const float sign = (face & 1) ? -1.0f : 1.0f;
     cSPVector3 faceSigns(sign, 1.0f, sign);
-    const int ia = axes[0];
-    const int ib = axes[1];
-    const int ic = axes[2];
-    cSPVector3 signs(faceSigns[(unsigned char)ia], faceSigns[(unsigned char)ib], faceSigns[(unsigned char)ic]);
+    const int ia = axes[0] * 4;
+    const int ib = axes[1] * 4;
+    const int ic = axes[2] * 4;
+    cSPVector3 signs(*(float*)((char*)&faceSigns + ia), *(float*)((char*)&faceSigns + ib), *(float*)((char*)&faceSigns + ic));
 
     QuadVertex_s00f68d50::Misc misc;
-    GetBrushVertexData(heightInfo, texInfo, (float*)&misc);
+    ((SP::cTerrainEditor_s00fc1d0*)this)->B0((u32)&heightInfo, (u32)&texInfo, (float*)&misc);
 
     cSPVector4 plane(texInfo.mTexturePlane.x, texInfo.mTexturePlane.y, texInfo.mTexturePlane.z, texInfo.mTexturePlane.w);
     cSPVector3 zeroUV(texInfo.mZeroUVLoc.x, texInfo.mZeroUVLoc.y, texInfo.mZeroUVLoc.z);
@@ -3692,9 +3692,12 @@ bool TE::TerrainEditorStub_s00f68d50::LoadBuffersForQuadBrush(const Vec3_s00f68d
     float t;    // deliberately left uninitialized, as in the original
     for (int i = 0; i < nv; ++i) {
         cSPVector3 a(vbuf[i].mPosition.x, 1.0f - vbuf[i].mPosition.y, 1.0f);
-        cSPVector3 n3((a[(unsigned char)ia] * 2.0f - 1.0f) * signs.x, (a[(unsigned char)ib] * 2.0f - 1.0f) * signs.y, (a[(unsigned char)ic] * 2.0f - 1.0f) * signs.z);
+        Vec3_s00f68d50 n3;
+        n3.x = (*(float*)((char*)&a + ia) * 2.0f - 1.0f) * signs.x;
+        n3.y = (*(float*)((char*)&a + ib) * 2.0f - 1.0f) * signs.y;
+        n3.z = (*(float*)((char*)&a + ic) * 2.0f - 1.0f) * signs.z;
         const float inv = (float)(1.0 / sqrt((double)n3.z * (double)n3.z + (double)n3.y * (double)n3.y + (double)n3.x * (double)n3.x));
-        const cSPVector3 dir = Scaled(n3, inv);
+        const cSPVector3 dir(n3.x * inv, n3.y * inv, n3.z * inv);
         const float denom = Dot(dir, *(const cSPVector3*)&plane);
         if (denom != 0.0f)
             t = -((Dot(*(const cSPVector3*)&plane, cSPVector3(0.0f, 0.0f, 0.0f)) + plane.w) / denom);
