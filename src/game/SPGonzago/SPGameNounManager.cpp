@@ -5119,14 +5119,6 @@ void RegisterNounType(uint32_t nId, uint32_t nFlags, const char* pName)
     port_00b23e60::gNames2.insert(port_00b23e60::Pair<int, port_00b23e60::String>((int)nFlags, port_00b23e60::String(pName)));
 }
 
-// @ 0x00b24260
-void RemoveObjectFromCommunity(uint32_t nEditorObject)
-{
-    cGameNounManager_s00b2_3e60* pNounManager =
-        (cGameNounManager_s00b2_3e60*)(nEditorObject - sizeof(uint32_t));
-    pNounManager->BeginRemovalPass();
-}
-
 // @ 0x00b24740
 namespace Simulator {
 void NounCreateMap::RegisterNounClasses()
@@ -5702,6 +5694,187 @@ void cGameNounManager_s00b2_5c30::FUN_00b26320()
     Flush();
     mGameDataVectorMap.mTree.swap(mGameDataVectorMapDeleted.mTree);
     found.Destroy();
+
+    // As in SlotMessage::Destruct, only marked slots hold references.
+    SlotMessage& slots = *(SlotMessage*)&msg;
+    slots.vptr = g_013eb844;
+    for (int i = 0; i < 32; ++i) {
+        if ((1u << i) & msg.mRCFlags) {
+            cRefCounted* object = (cRefCounted*)msg.mValues[i * 2];
+            if (object)
+                object->Release();
+        }
+    }
+}
+
+// ---- items for 0x00b24260
+struct tNounResetRequest {
+    uint32_t mPad00[3];
+    uint32_t mKeyHigh;                                           // +0x0c
+    uint32_t mKeyLow;                                            // +0x10
+    SetMap   mClassCounts;                                       // +0x14
+};
+namespace NounReset {
+// The virtual functions of a noun that the reset calls.
+struct Noun {
+    virtual void  AddRef();                                      // +0x00
+    virtual void  Release();                                     // +0x04
+    virtual void  v08();
+    virtual Noun* AsInterface(uint32_t interfaceID);             // +0x0c
+    virtual void  v10();
+    virtual void  v14();
+    virtual void  v18();
+    virtual void  v1c();
+    virtual void  v20();
+    virtual void  v24();
+    virtual void  v28();
+    virtual bool  IsGone();                                      // +0x2c
+    virtual void  v30();
+    virtual void  v34();
+    virtual void  v38();
+    virtual bool  Survives(uint32_t key);                        // +0x3c
+};
+struct HitSphere {
+    virtual void AddRef();
+    virtual void Release();
+    char  mPad004[0x248];
+    Noun* mpOwner;                                               // +0x24c
+};
+struct Turret : Noun {
+    void* GetModel();                                            // 0x00bce470
+    void  FUN_00bce430(HitSphere* sphere);                       // 0x00bce430
+};
+struct Caster {
+    bool RemoveMember(Noun* noun);                               // 0x00acd410
+};
+struct Refs : ContextTeardown::RefVector<SP::cGameData> {
+    void reserve(unsigned int count);                            // 0x00d01790
+};
+typedef EA::AutoRefCount<Noun> NounRef;
+typedef eastl::vector<NounRef, eastl::sp_vector_allocator> NounRefs;
+typedef eastl::vector<EA::AutoRefCount<HitSphere>, eastl::sp_vector_allocator> SphereRefs;
+// The manager's list of nouns that wait for their data.
+struct PendingList : NounPtrList_s00b211e0 {
+    void clear()
+    {
+        NodeBase* node = mAnchor.mpNext;
+        while (node != &mAnchor) {
+            Node* const dead = (Node*)node;
+            node = node->mpNext;
+            ((NounRef*)&dead->mValue)->~NounRef();
+            operator delete[](dead);
+        }
+        mAnchor.mpNext = &mAnchor;
+        mAnchor.mpPrev = &mAnchor;
+    }
+    void push_back(const NounRef& value)
+    {
+        Node* const node = (Node*)operator new(sizeof(Node), "Simulator", 0, 0, ALLOC_FILE, 0xd1);
+        new (&node->mValue) NounRef(value);
+        node->mpNext = &mAnchor;
+        node->mpPrev = mAnchor.mpPrev;
+        mAnchor.mpPrev->mpNext = node;
+        mAnchor.mpPrev = node;
+    }
+};
+void FUN_00b22f20();                                             // 0x00b22f20
+void FUN_00b22fa0();                                             // 0x00b22fa0
+// The noun manager as this function sees it: it overrides a virtual function of the manager's second base class, so
+// it is entered with a pointer to that base.
+struct ManagerInterface {
+    virtual void v00();
+};
+struct ResetListener {
+    virtual void OnReset(tNounResetRequest* request);
+};
+struct Manager : ManagerInterface, ResetListener {
+    uint32_t              mPad08[(0x74 - 0x08) / 4];
+    tAutoRefCount         mpPlayer;                              // +0x74
+    NounList_s00b211e0    mNouns;                                // +0x78
+    uint32_t              mPad80[(0x10c - 0x80) / 4];
+    NounPtrList_s00b211e0 mPending;                              // +0x10c
+    virtual void OnReset(tNounResetRequest* request);
+};
+}
+
+// Drops every noun that does not survive the request: those that are gone, those that neither survive nor belong to
+// the casting manager, every player object but the current one, and the hit spheres of turrets that are gone.
+// @ 0x00b24260
+void NounReset::Manager::OnReset(tNounResetRequest* request)
+{
+    UIMessage msg;
+    cGameNounManager_s00b2_5c30* const manager = (cGameNounManager_s00b2_5c30*)this;
+    manager->Flush();
+    manager->mGameDataVectorMap.mTree.swap(manager->mGameDataVectorMapDeleted.mTree);
+    msg.mSlot0[0] = 5;
+    SP::MessageServer()->MessageSend(0x1a0219e, &msg, 0);
+    {
+        SetMap x;
+        SetMap y;
+        manager->BuildClassSets(&x, &y);
+        ClassCountsMatch(&x, &request->mClassCounts);
+
+        // Removal unlinks each noun, so hold counted references while the list is walked.
+        Refs found;
+        found.mpBegin = 0;
+        found.mpEnd = 0;
+        found.mpCapacity = 0;
+        found.reserve(0x100);
+        for (NounList_s00b211e0::iterator it = mNouns.begin(), last = mNouns.end(); it != last; ++it) {
+            EA::AutoRefCount<SP::cGameData> ref((SP::cGameData*)*it);
+            ((cNounRefVector_s00b2_25d0*)&found)->push_back(ref);
+        }
+
+        const uint32_t key = (request->mKeyHigh << 16) | request->mKeyLow;
+        PendingList& pending = (PendingList&)mPending;
+        pending.clear();
+        tNounRefVector& nouns = (tNounRefVector&)found;
+        const unsigned count = nouns.size();
+        for (unsigned i = 0; i < count; ++i) {
+            Noun* const noun = (Noun*)nouns[i].mpObject;
+            if (!noun->IsGone()) {
+                if (noun->Survives(key)) {
+                    pending.push_back(NounRef(noun));
+                    continue;
+                }
+                if (((Caster*)SP::CastingManager())->RemoveMember(noun) == true)
+                    continue;
+            }
+            manager->RemoveNoun((cGameData_s00b2_5c30*)noun);
+        }
+
+        NounRefs& players = *(NounRefs*)&manager->GetGameDataVector(
+            (tVectorCreateFn)&g_funB21080, (tVectorClearFn)&Fn_00d3d420, (tVectorAddFn)&FUN_00b22f20,
+            (tVectorMatchFn)&IsGameDataType, 0x2c21781)->mpBegin;
+        const unsigned playerCount = players.size();
+        for (unsigned i = 0; i < playerCount; ++i) {
+            if ((cRefCounted*)players[i].mpObject != mpPlayer.mpObject) {
+                manager->RemoveNoun((cGameData_s00b2_5c30*)players[i].mpObject);
+                players[i].Reset();
+            }
+        }
+
+        SphereRefs& spheres = *(SphereRefs*)&manager->GetGameDataVector(
+            (tVectorCreateFn)&g_funB21080, (tVectorClearFn)&Fn_00d3d420, (tVectorAddFn)&FUN_00b22fa0,
+            (tVectorMatchFn)&IsGameDataType, 0x2e72cae)->mpBegin;
+        const unsigned sphereCount = spheres.size();
+        for (unsigned i = 0; i < sphereCount; ++i) {
+            HitSphere* const sphere = spheres[i].mpObject;
+            Noun* owner;
+            if (sphere && (owner = sphere->mpOwner) != 0) {
+                Turret* const turret = (Turret*)owner->AsInterface(0x436f315);
+                if (turret) {
+                    if (turret->IsGone()) {
+                        manager->RemoveNoun((cGameData_s00b2_5c30*)sphere);
+                        spheres[i].Reset();
+                    } else if (!turret->GetModel()) {
+                        turret->FUN_00bce430(sphere);
+                    }
+                }
+            }
+        }
+        found.Destroy();
+    }
 
     // As in SlotMessage::Destruct, only marked slots hold references.
     SlotMessage& slots = *(SlotMessage*)&msg;
