@@ -11,6 +11,7 @@ extern "C" char DAT_01485720[];  // 0x01485720
 #include "game/types.h"
 #include <math.h>
 #include "EA/UTFWin/CustomDrawable.h"
+#include "EA/UTFWin/Draw2D.h"
 #include "EA/UTFWin/RenderContext.h"
 #include "EA/UTFWinControls/WinGrid.h"
 #include <intrin.h>
@@ -34,9 +35,18 @@ struct Ctx96 : public EA::UTFWin::CustomDrawable {
 // ---- items of slice s0096f3f0 begin (TODO(rewrite): local stubs, replace by canonical classes)
 namespace EA {
 namespace UTFWin {
-struct RenderContext_s0096_f3f0 {
-    void End2D();                       // 0x0095bb20
-};  // namespace UTFWin
+struct DrawParams {
+    uint32_t mState;        // +0x00  picks the style, 0x0096f280
+    uint32_t mUnknown04;    // +0x04
+    uint32_t mFillColor;    // +0x08  0 draws no background
+};
+struct Canvas;              // Draw2D, under the name RenderUtils.cpp defines the call with
+namespace Drawing {
+void __cdecl GradientBox(Canvas*, const float* outer, const float* inner, const float* outerColors, const float* innerColors);  // 0x0095d540
+}
+namespace Color {
+unsigned int Lerp(unsigned int from, unsigned int to, float t);  // 0x007f5eb0
+}
 }
 }
 namespace EA {
@@ -45,14 +55,16 @@ class FrameDrawable { public:
     void* vtbl;            // +0x00
     void* vtblSer;         // +0x04
     int   mRefCount;       // +0x08
-    int   field0c;         // +0x0c
-    int   field10;         // +0x10
-    int   states[14];      // +0x14 .. +0x48
-    float mBorderWidth[4]; // +0x4c .. +0x58
-    int   mOutlineColor;   // +0x5c
+    struct Style {
+        int      mStyle;       // +0x00  how the frame is drawn, 0 to 10
+        uint32_t mColor;       // +0x04
+    };
+    Style mStyles[8];          // +0x0c  one for each button state, 0x0096f280 picks
+    RectT<float> mBorderWidth; // +0x4c
+    uint32_t mOutlineColor;    // +0x5c
 
     FrameDrawable();                                                        // 0x0096fe30
-    int CreateRenderables(UTFWin::RenderContext_s0096_f3f0* ctx, void* pRect);         // 0x0096f3f0
+    void CreateRenderables(UTFWin::RenderContext& context, const RectT<float>& area, const UTFWin::DrawParams& params);  // 0x0096f3f0
 };
 }
 }
@@ -142,13 +154,173 @@ const char* __stdcall FUN_0096f3b0(int) { return "FrameDrawable"; }
 
 // @ 0x0096f3f0
 namespace EA { namespace UTFWinControls {
-int FrameDrawable::CreateRenderables(UTFWin::RenderContext_s0096_f3f0* ctx, void* pRect)
+
+typedef RectT<float> Rect;
+typedef UTFWin::Draw2D Draw2D;
+static inline void SetRect(Rect& out, const Rect& in)
 {
-    UTFWin::RenderContext_s0096_f3f0* pRC = ctx;
-    void* p = ((RenderCtx*)pRC)->Begin2D(0);
-    (*(void(__fastcall**)(void*, int))((char*)*(void**)p + 4))(p, -1);
-    reinterpret_cast<Ctx96*>(this)->s(*(unsigned*)pRect);
-    return 0;
+    out.mLeft = in.mLeft;
+    out.mTop = in.mTop;
+    out.mRight = in.mRight;
+    out.mBottom = in.mBottom;
+}
+static inline void Expand(Rect& rect, float left, float top, float right, float bottom)
+{
+    rect.mLeft -= left;
+    rect.mTop -= top;
+    rect.mRight += right;
+    rect.mBottom += bottom;
+}
+static inline const float& Smaller(const float& a, const float& b) { return b < a ? b : a; }
+static inline void Fill(Draw2D* canvas, const Rect& rect) { canvas->Fill(rect.mLeft, rect.mTop, rect.mRight, rect.mBottom); }
+static inline void GradientBox(Draw2D* canvas, const Rect& outer, const Rect& inner, const uint32_t* outerColors, const uint32_t* innerColors)
+{
+    UTFWin::Drawing::GradientBox((UTFWin::Canvas*)canvas, &outer.mLeft, &inner.mLeft, (const float*)outerColors, (const float*)innerColors);
+}
+void FrameDrawable::CreateRenderables(UTFWin::RenderContext& context, const Rect& area, const UTFWin::DrawParams& params)
+{
+    Draw2D* const canvas = (Draw2D*)((RenderCtx*)&context)->Begin2D(0);
+    canvas->SetColor(0xffffffff);
+    const Style* const style = (const Style*)((Ctx96*)this)->s(params.mState);
+
+    Rect outer, inner;
+    {
+        Rect border;
+        SetRect(border, mBorderWidth);
+        const float width = area.mRight - area.mLeft;
+        if (border.mLeft + border.mRight > width) {
+            border.mLeft = Smaller(border.mLeft, (float)floor(width * 0.5f));
+            border.mRight = width - border.mLeft;
+        }
+        const float height = area.mBottom - area.mTop;
+        if (border.mTop + border.mBottom > height) {
+            border.mTop = Smaller(border.mTop, (float)floor(height * 0.5f));
+            border.mBottom = height - border.mTop;
+        }
+        SetRect(outer, area);
+        if (style->mStyle == 9)
+            Expand(outer, -1.0f, -1.0f, -1.0f, -1.0f);
+        SetRect(inner, outer);
+        Expand(inner, -border.mLeft, -border.mTop, -border.mRight, -border.mBottom);
+        Rect background;
+        SetRect(background, inner);
+        if (style->mStyle == 10)
+            Expand(background, -1.0f, -1.0f, -1.0f, -1.0f);
+        if (params.mFillColor != 0) {
+            canvas->SetColor(params.mFillColor);
+            Fill(canvas, background);
+        }
+        const uint32_t color=style->mColor; const uint32_t c2=style->mColor;
+        const uint32_t dark = UTFWin::Color::Lerp(color, color & 0xff000000, 0.2f);
+        const uint32_t darker = UTFWin::Color::Lerp(color, c2 & 0xff000000, 0.6f);
+        const uint32_t light = UTFWin::Color::Lerp(color, color | 0x00ffffff, 0.2f);
+        const uint32_t lighter = UTFWin::Color::Lerp(color, c2 | 0x00ffffff, 0.6f);
+        switch (style->mStyle) {
+        case 0:
+        case 2:
+            canvas->SetColor(color);
+            canvas->Fill(outer.mLeft, outer.mTop, outer.mRight, inner.mTop);
+            canvas->Fill(outer.mLeft, inner.mBottom, outer.mRight, outer.mBottom);
+            canvas->Fill(outer.mLeft, inner.mTop, inner.mLeft, inner.mBottom);
+            canvas->Fill(inner.mRight, inner.mTop, outer.mRight, inner.mBottom);
+            break;
+        case 3:
+        case 4: {
+            float scale = 1.0f;     // length of a dash in border widths
+            if (style->mStyle == 4)
+                scale = 3.0f;
+            canvas->SetColor(color);
+            {
+            const float dash = scale * border.mTop;
+            for (float x = outer.mLeft; x <= outer.mRight; x += dash * 2.0f) {
+                float end = x + dash;
+                if (end + dash > outer.mRight)
+                    end = outer.mRight;
+                canvas->Fill(x, outer.mTop, end, inner.mTop);
+            }
+            }
+            {
+            const float dash = scale * border.mBottom;
+            for (float x = outer.mLeft; x <= outer.mRight; x += dash * 2.0f) {
+                float end = x + dash;
+                if (end + dash > outer.mRight)
+                    end = outer.mRight;
+                canvas->Fill(x, inner.mBottom, end, outer.mBottom);
+            }
+            }
+            {
+            const float dash = scale * border.mLeft;
+            for (float y = inner.mTop + dash; y <= inner.mBottom; y += dash * 2.0f) {
+                float end = y + dash;
+                if (end + dash > inner.mBottom)
+                    end = inner.mBottom;
+                canvas->Fill(outer.mLeft, y, inner.mLeft, end);
+            }
+            }
+            {
+            const float dash = scale * border.mRight;
+            for (float y = inner.mTop + dash; y <= inner.mBottom; y += dash * 2.0f) {
+                float end = y + dash;
+                if (end + dash > inner.mBottom)
+                    end = inner.mBottom;
+                canvas->Fill(inner.mRight, y, outer.mRight, end);
+            }
+            }
+            break;
+        }
+        case 5: {
+            const uint32_t outerColors[4] = { dark, dark, lighter, lighter };
+            const uint32_t innerColors[4] = { darker, darker, light, light };
+            canvas->SetColor(0xffffffff);
+            GradientBox(canvas, outer, inner, outerColors, innerColors);
+            break;
+        }
+        case 6: {
+            const uint32_t outerColors[4] = { light, light, darker, darker };
+            const uint32_t innerColors[4] = { lighter, lighter, dark, dark };
+            canvas->SetColor(0xffffffff);
+            GradientBox(canvas, outer, inner, outerColors, innerColors);
+            break;
+        }
+        case 7:
+        case 8: {
+            Rect middle;
+            middle.mLeft = (outer.mLeft + inner.mLeft) * 0.5f;
+            middle.mRight = (outer.mRight + inner.mRight) * 0.5f;
+            middle.mTop = (outer.mTop + inner.mTop) * 0.5f;
+            middle.mBottom = (outer.mBottom + inner.mBottom) * 0.5f;
+            const uint32_t raised[4] = { dark, dark, lighter, lighter };
+            const uint32_t sunken[4] = { lighter, lighter, dark, dark };
+            canvas->SetColor(0xffffffff);
+            if (style->mStyle == 8) {
+                GradientBox(canvas, outer, middle, sunken, sunken);
+                GradientBox(canvas, middle, inner, raised, raised);
+            } else {
+                GradientBox(canvas, outer, middle, raised, raised);
+                GradientBox(canvas, middle, inner, sunken, sunken);
+            }
+            break;
+        }
+        case 9: {
+            const uint32_t outerColors[4] = { light, light, darker, darker };
+            const uint32_t innerColors[4] = { lighter, lighter, dark, dark };
+            canvas->SetColor(0xffffffff);
+            GradientBox(canvas, outer, inner, outerColors, innerColors);
+            canvas->SetColor(mOutlineColor);
+            ((Ctx96*)canvas)->a((float*)&area.mLeft, 1.0f);
+            break;
+        }
+        case 10: {
+            const uint32_t outerColors[4] = { dark, dark, lighter, lighter };
+            const uint32_t innerColors[4] = { darker, darker, light, light };
+            canvas->SetColor(0xffffffff);
+            GradientBox(canvas, outer, inner, outerColors, innerColors);
+            canvas->SetColor(mOutlineColor);
+            ((Ctx96*)canvas)->a(&inner.mLeft, 1.0f);
+            break;
+        }
+        }
+    }
 }
 }}  // namespace EA::UTFWinControls
 

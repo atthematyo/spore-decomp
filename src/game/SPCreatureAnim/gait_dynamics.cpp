@@ -5265,6 +5265,8 @@ void pop_heap(RetailDynamicsFoot* first, RetailDynamicsFoot* last, SAGreater com
     adjust_heap(first, 0, static_cast<int>(last - first - 1), 0, tempBottom, compare);
 }
 
+struct ZV{float x,y,z; ZV(){} ZV(float a,float b,float c):x(a),y(b),z(c){} ZV(const ZV&o):x(o.x),y(o.y),z(o.z){} ZV&operator=(const ZV&o){x=o.x;y=o.y;z=o.z;return *this;} ZV&operator*=(float s){x*=s;y*=s;z*=s;return *this;}};
+static __forceinline ZV zR(const ZV&v,const float&s){return ZV(v.x*s,v.y*s,v.z*s);}
 // The bend range and how far the rest angle reaches past the body's limit.
 static inline void GetReach(const float* limits, float x, float& range, float& excess)
 {
@@ -5281,17 +5283,7 @@ void RetailDynamicsFoot::UpdateFootOffset(RetailGaitParams* p)
         ff8 = 0.0f;
 
     {
-        float x = p->f_a8;
-        float y = p->f_ac;
-        float z = p->f_b0;
-        const float half = ff8 * -0.5f;
-        x *= half;
-        y *= half;
-        z *= half;
-        const float t = phase;
-        off.x = x * t;
-        off.y = y * t;
-        off.z = z * t;
+*(ZV*)&off=zR(zR(*(const ZV*)&p->f_a8, ff8 * -0.5f), phase);
     }
     ffc = 1.0f;
     fec = (p->f_b4 * phase) * -0.5f;
@@ -5317,7 +5309,7 @@ void RetailDynamicsFoot::UpdateFootOffset(RetailGaitParams* p)
         float xa = ((rest.x - f15) * p->f_84) * s + f15;
         const float x = rest_angle[0];
         const float sg = (1e-06f > x) ? -1.0f : ((x > 1e-06f) ? 1.0f : 0.0f);
-        rest.x = sg * e * out.x + xa;
+        rest.x = xa + (sg * e) * out.x;
 
         FootSpan* span = &creature->mFootSpan;
         if (span != 0 && span->Count() == 2) {

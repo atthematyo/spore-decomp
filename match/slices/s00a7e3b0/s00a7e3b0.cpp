@@ -126,48 +126,33 @@ bool Camera::FUN_00a7e760(float radius, int unused2, float* pos, float* outDir, 
 // Nearest point on the two-lobe shell (centres at x = -0.8 and x = +0.8) to `pos`, with its direction
 // and (when asked) the quaternion for that direction.
 // ---------------------------------------------------------------------------
-bool __stdcall FUN_00a7e980(float* pos, float* outPos, float* outDir, uint32_t* outQuat,
-                            int unused5, int unused6)
+extern "C" double __cdecl sqrt(double);
+#pragma intrinsic(sqrt)
+static inline ShellVector Over(const ShellVector& v, float s) { const float i = 1.0f / s; return ShellVector(v.x*i,v.y*i,v.z*i); }
+static inline float Length(ShellVector v) { return (float)sqrt((double)v.z * v.z + (double)v.y * v.y + (double)v.x * v.x); }
+static inline float& At(ShellVector& v,int i){return (&v.x)[i];}
+static inline float At(const ShellVector& v,int i){return (&v.x)[i];}
+static inline ShellVector O2(const ShellVector& v, float s) { const float x=v.x; const float i = 1.0f / s; return ShellVector(x*i,v.y*i,v.z*i); }
+static inline ShellVector MiX(const ShellVector& a, const ShellVector& b) { ShellVector r(a.x-b.x,a.y-b.y,a.z-b.z); r.z+=1e-6f; return r; }
+bool __stdcall FUN_00a7e980(float* pos, float* outPos, float* outDir, uint32_t* outQuat, int unused5, int unused6)
 {
-    float px = pos[0];
-    float py = pos[1];
-    float pz = pos[2] + g_13f11c8;
-
-    float na = px - -0.8f;
-    float lenA = X87Len3(na, py, pz);
-
-    float mc = px - 0.8f;
-    float lenB = X87Len3(mc, py, pz);
-
-    float inv, vx, vz, qx;
-    if (lenB <= lenA)
-    {
-        inv = 1.0f / lenB;
-        vx = inv * mc;
-        vz = pz * inv;
-        qx = vx + 0.8f;
+    ShellVector& p = *(ShellVector*)pos;
+    const ShellVector rc(-0.8f,0.0f,0.0f); const ShellVector lc(0.8f,0.0f,0.0f);const ShellVector ez(0.0f,0.0f,1e-6f);ShellVector right(MiX(p,rc));const float rightLength = Length(right);ShellVector left; left.x=p.x-lc.x; left.y=p.y-lc.y; left.z=p.z-lc.z; At(left,2)+=1e-6f;const float leftLength = Length(left);
+    ShellVector direction;
+    if (leftLength > rightLength) {
+        direction = Over(right,rightLength);
+        *(ShellVector*)outPos = ShellVector(direction.x - 0.8f, direction.y, direction.z);
+    } else {
+        direction = Over(left,leftLength);
+        *(ShellVector*)outPos = ShellVector(direction.x + 0.8f, direction.y, direction.z);
     }
-    else
-    {
-        inv = 1.0f / lenA;
-        vx = inv * na;
-        vz = pz * inv;
-        qx = vx - 0.8f;
-    }
-    float vy = inv * py;
-
-    outPos[0] = qx; outPos[1] = vy; outPos[2] = vz;
-    float dir[3] = { vx, vy, vz };
     if (outDir != 0)
-    {
-        outDir[0] = vx; outDir[1] = vy; outDir[2] = vz;
-    }
-    if (outQuat != 0)
-    {
+        *(ShellVector*)outDir = direction;
+    if (outQuat != 0) {
         float basis[9];
-        float qbuf[4];
-        FUN_00a81b80(dir, basis);
-        uint32_t* q = (uint32_t*)FUN_00472b80(qbuf, basis, 0.0f);
+        float quaternion[4];
+        FUN_00a81b80(&direction, basis);
+        const uint32_t* q = (const uint32_t*)FUN_00472b80(quaternion, basis, 0.0f);
         outQuat[0] = q[0];
         outQuat[1] = q[1];
         outQuat[2] = q[2];
