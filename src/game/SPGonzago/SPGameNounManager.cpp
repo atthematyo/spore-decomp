@@ -5749,6 +5749,17 @@ struct Caster {
 };
 struct Refs : ContextTeardown::RefVector<SP::cGameData> {
     void reserve(unsigned int count);                            // 0x00d01790
+    // Releases every reference and frees the array.
+    __forceinline void Clear()
+    {
+        SP::cGameData** const first = mpBegin;
+        SP::cGameData** const last = mpEnd;
+        for (SP::cGameData** it = first; it < last; ++it)
+            if (*it)
+                (*it)->Release();
+        if (first && ((int*)first)[-1])
+            operator delete[](first);
+    }
 };
 typedef EA::AutoRefCount<Noun> NounRef;
 typedef eastl::vector<NounRef, eastl::sp_vector_allocator> NounRefs;
@@ -5859,7 +5870,7 @@ void NounReset::Manager::OnReset(tNounResetRequest* request)
 
         SphereRefs& spheres = *(SphereRefs*)&manager->GetGameDataVector(
             &CreateSphereVector, &ClearSphereVector, (tVectorAddFn)&FUN_00b22fa0,
-            (tVectorMatchFn)&IsSphere, 0x2e72cae)->mpBegin;
+            (tVectorMatchFn)&IsGameDataType, 0x2e72cae)->mpBegin;
         const unsigned sphereCount = spheres.size();
         for (unsigned i = 0; i < sphereCount; ++i) {
             HitSphere* const sphere = spheres[i].mpObject;
@@ -5876,7 +5887,7 @@ void NounReset::Manager::OnReset(tNounResetRequest* request)
                 }
             }
         }
-        found.Destroy();
+        found.Clear();
     }
 
     // As in SlotMessage::Destruct, only marked slots hold references.
