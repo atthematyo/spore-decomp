@@ -3736,7 +3736,7 @@ bool TE::TerrainEditorStub_s00f68d50::LoadBuffersForQuadBrush(const Vec3_s00f68d
         cubePoint.z = (ComponentAt(facePoint, ic) * 2.0f - 1.0f) * signs.z;
         const cSPVector3 dir = Normalized(cubePoint);
 
-        // Where the ray from the planet's centre through the vertex meets the texture plane.
+        // Where the ray from the origin through that point meets the texture plane.
         const float denom = DotByTerms(dir, *(const cSPVector3*)&plane);
         if (denom != 0.0f)
             t = -((Dot(*(const cSPVector3*)&plane, cSPVector3(0.0f, 0.0f, 0.0f)) + plane.w) / denom);
