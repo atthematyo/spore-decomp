@@ -194,8 +194,9 @@ void FrameDrawable::CreateRenderables(UTFWin::RenderContext& context, const Rect
         }
         const float height = area.mBottom - area.mTop;
         if (border.mTop + border.mBottom > height) {
-            border.mTop = Smaller(border.mTop, (float)floor(height * 0.5f));
-            border.mBottom = height - border.mTop;
+            const float top = Smaller(border.mTop, (float)floor(height * 0.5f));
+            border.mTop = top;
+            border.mBottom = height - top;
         }
         SetRect(outer, area);
         if (style->mStyle == 9)
@@ -282,23 +283,13 @@ void FrameDrawable::CreateRenderables(UTFWin::RenderContext& context, const Rect
             GradientBox(canvas, outer, inner, outerColors, innerColors);
             break;
         }
-        case 7:
-        case 8: {
-            Rect middle;
-            middle.mLeft = (outer.mLeft + inner.mLeft) * 0.5f;
-            middle.mRight = (outer.mRight + inner.mRight) * 0.5f;
-            middle.mTop = (outer.mTop + inner.mTop) * 0.5f;
-            middle.mBottom = (outer.mBottom + inner.mBottom) * 0.5f;
-            const uint32_t raised[4] = { dark, dark, lighter, lighter };
-            const uint32_t sunken[4] = { lighter, lighter, dark, dark };
+        case 10: {
+            const uint32_t outerColors[4] = { dark, dark, lighter, lighter };
+            const uint32_t innerColors[4] = { darker, darker, light, light };
             canvas->SetColor(0xffffffff);
-            if (style->mStyle == 8) {
-                GradientBox(canvas, outer, middle, sunken, sunken);
-                GradientBox(canvas, middle, inner, raised, raised);
-            } else {
-                GradientBox(canvas, outer, middle, raised, raised);
-                GradientBox(canvas, middle, inner, sunken, sunken);
-            }
+            GradientBox(canvas, outer, inner, outerColors, innerColors);
+            canvas->SetColor(mOutlineColor);
+            ((Ctx96*)canvas)->a(&inner.mLeft, 1.0f);
             break;
         }
         case 9: {
@@ -310,13 +301,23 @@ void FrameDrawable::CreateRenderables(UTFWin::RenderContext& context, const Rect
             ((Ctx96*)canvas)->a((float*)&area.mLeft, 1.0f);
             break;
         }
-        case 10: {
-            const uint32_t outerColors[4] = { dark, dark, lighter, lighter };
-            const uint32_t innerColors[4] = { darker, darker, light, light };
+        case 7:
+        case 8: {
+            Rect middle;
+            middle.mLeft = (outer.mLeft + inner.mLeft) * 0.5f;
+            middle.mRight = (outer.mRight + inner.mRight) * 0.5f;
+            middle.mTop = (outer.mTop + inner.mTop) * 0.5f;
+            middle.mBottom = (outer.mBottom + inner.mBottom) * 0.5f;
             canvas->SetColor(0xffffffff);
-            GradientBox(canvas, outer, inner, outerColors, innerColors);
-            canvas->SetColor(mOutlineColor);
-            ((Ctx96*)canvas)->a(&inner.mLeft, 1.0f);
+            const uint32_t raised[4] = { dark, dark, lighter, lighter };
+            const uint32_t sunken[4] = { lighter, lighter, dark, dark };
+            if (style->mStyle == 8) {
+                GradientBox(canvas, outer, middle, sunken, sunken);
+                GradientBox(canvas, middle, inner, raised, raised);
+            } else {
+                GradientBox(canvas, outer, middle, raised, raised);
+                GradientBox(canvas, middle, inner, sunken, sunken);
+            }
             break;
         }
         }

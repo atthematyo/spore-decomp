@@ -31,10 +31,12 @@ To build and compare, from the repository root:
 
 - File: `src/game/UTFSpore_Win32/FrameDrawable.cpp`
 - Flags: `/O2 /MD /Gy /EHsc /TP /GS- /arch:SSE /fp:fast /Isrc/game/include`
-- State: 2556 / 2620 bytes, 531 lines, shape 249. The frame size and the overall structure agree.
-- What differs: (1) stack slots: the original shares one slot between the floor temporary, `scale` and `darker`, and ours gives that slot to `style`. (2) Ours loads -1.0f once, above the test for style 9, and lacks the copies of left and right where style 10 shrinks the rectangle. Most other lines are register numbers that follow from these two.
+- State: 2620 / 2620 bytes, 701 of 701 instructions, 177 masked lines. Size, frame and block layout agree; registers and stack slots in the first part still differ.
+- What brought the size: the switch cases are written in the order 0/2, 3/4, 5, 6, 10, 9, 7/8 (the original's block layout; with 9 before 10 the compiler merges the two tails), and in case 7/8 the colour is set before the two colour arrays are declared. The top border value goes through a named local before it is stored.
+- What differs: (1) ours loads -1.0f once into xmm7 above the test for style 9; the original loads it in each of the two blocks and keeps the bottom border width in xmm7, so every xmm register of the first part is numbered differently. (2) Where style 10 shrinks the rectangle, the original copies left and right (`movaps xmm4, xmm3`, `movaps xmm2, xmm1`) and stores top first. (3) Stack slots: `this` and the style pointer are exchanged (original: style at 0x10, this at 0x14), and in the dashed cases scale, dash, x, step and end sit at 0x84, 0x80, 0x10, 0x7c, 0x14.
 - What matters and should stay: the colour is read from the style twice, into two variables, so that the masks are not shared.
-- Tried: passing the rectangle by reference to a helper with four const float references, and a helper that returns a rectangle. Both stop the early load of -1.0f but reload values.
+- Tried without effect on (1) and (2): 360 combinations of helper parameters by value or const reference, declaration order of the rectangles (background inside or outside), the two shrink steps as a helper call, in-place statements or computed from inner, and the bottom border through a second local. Passing the rectangle by reference to a helper with four const float references, and a helper that returns a rectangle (both reload values).
+- Forced allocation (reg, scratch, slot, order, swap) stops at 111 differing lines: the copy `movaps xmm2, xmm1` is missing, so the source of the style 10 block is not the original's yet.
 
 ## 0x0095ca40, tiled nine-part image
 
