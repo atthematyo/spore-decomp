@@ -3717,10 +3717,11 @@ bool TE::TerrainEditorStub_s00f68d50::LoadBuffersForQuadBrush(const Vec3_s00f68d
         if (denom != 0.0f)
             t = -((Dot(*(const cSPVector3*)&plane, cSPVector3(0.0f, 0.0f, 0.0f)) + plane.w) / denom);
         const cSPVector3 d = Difference(Scaled(dir, t), zeroUV);
-        const float v = Dot(d, dirV) / texInfo.mScaleV;
-        const float u = Dot(d, dirU) / texInfo.mScaleU;
-        vbuf[i].mU = u;
-        vbuf[i].mV = 1.0f - v;
+        float uv[2];
+        uv[1] = Dot(d, dirV) / texInfo.mScaleV;
+        uv[0] = Dot(d, dirU) / texInfo.mScaleU;
+        vbuf[i].mU = uv[0];
+        vbuf[i].mV = 1.0f - uv[1];
         vbuf[i].mMisc = misc;
         cSPVector3 color = Sum(Scaled(dir, 0.5f), cSPVector3(0.5f, 0.5f, 0.5f));
         vbuf[i].mColor = ColorRGBToU32((const float*)&color);
