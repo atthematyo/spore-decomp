@@ -5575,9 +5575,9 @@ inline float sqrtf_s00db_86a0(float x) { return (float)sqrt((double)x); }
 struct Matrix3 {
     float m[3][3];
 };
-__forceinline void Matrix3FromQuaternion(Matrix3* out, const Quaternion* q) { SP::Matrix3FromQuaternion((rwMat33*)out, *(const rwQuat*)q); }
+__forceinline void Matrix3FromQuaternion(Matrix3* out, const RwQuaternion* q) { SP::Matrix3FromQuaternion((rwMat33*)out, *(const rwQuat*)q); }
 struct Waypoint {
-    Vector3 pos;      // 0x00
+    cSPVector3 pos;      // 0x00
     float weight;     // 0x0c
     int flags;        // 0x10
     Vector3 v14;      // 0x14
@@ -5595,6 +5595,7 @@ struct WaypointVector {   // eastl::vector<Waypoint>
     Waypoint* erase(Waypoint* first, Waypoint* last);   // 0x00ac4570
     void push_back(const Waypoint& v);                  // 0x00ac4de0
     void clear() { erase(mpBegin, mpEnd); }
+    bool empty() const { return mpBegin == mpEnd; }
     int size() const { return (int)(mpEnd - mpBegin); }
     Waypoint& operator[](int i) { return mpBegin[i]; }
 };
@@ -5642,8 +5643,8 @@ struct ObjectView {
     virtual bool v58();                        // 0x58
 };
 struct PlanetModel_s00db_86a0 {
-    __forceinline void BuildSurfaceOrientation(Quaternion* out, const Vector3* pos) { ((cPlanetModel_s00b7_ea80*)this)->BuildSurfaceOrientation((rw::math::fpu::QuaternionTemplate<float, 0>*)out, (const ::Vec3*)pos); }   // 0x00b7f190
-    Vector3 DirectionToSurfacePosition(const Vector3& dir);              // 0x00b815a0
+    __forceinline void BuildSurfaceOrientation(RwQuaternion* out, const Vector3* pos) { ((cPlanetModel_s00b7_ea80*)this)->BuildSurfaceOrientation((rw::math::fpu::QuaternionTemplate<float, 0>*)out, (const ::Vec3*)pos); }   // 0x00b7f190
+    cSPVector3 DirectionToSurfacePosition(const Vector3& dir);              // 0x00b815a0
 };
 struct cGroupFollower;
 struct AStarMethod { int unused; };
@@ -5722,8 +5723,8 @@ struct cGroupFollower {
     char pad74[0x18c - 0x74];
     Object_s00db_86a0* mpLeader;                // 0x18c
     Object_s00db_86a0* mpTarget;                // 0x190
-    Vector3 mTargetPos;              // 0x194
-    Vector3 mPathGoal;               // 0x1a0
+    cSPVector3 mTargetPos;              // 0x194
+    cSPVector3 mPathGoal;               // 0x1a0
     float mRepathTimer;              // 0x1ac
     float mRepathInterval;           // 0x1b0
     float mSpacing;                  // 0x1b4
@@ -5741,6 +5742,7 @@ struct cGroupFollower {
     char pad23c[4];
     int mPathIndex;                  // 0x240
 
+    MemberInfo& GetInfo(Object_s00db_86a0* member) { return mInfo[member]; }
     __forceinline void ResetMembers() { FUN_00daad10((SelObj*)this); }  // 0x00daad10
     void ApplyFormation(Matrix3* m);           // 0x00db80c0
     void Update(float dt);
@@ -17342,6 +17344,12 @@ Table_00db7fc0::Table_00db7fc0(const Table_00db7fc0& other)
     Sub_00db5d70(node, bucket, endNode, endBucket);
 }
 
+// Squared distance, summed as one expression (the two repath tests use this form).
+__forceinline float DistanceSquared_s00db_86a0(const Vector3& a, const Vector3& b) { float dx = a.x - b.x; float dy = a.y - b.y; float dz = a.z - b.z; return dx * dx + dy * dy + dz * dz; }
+inline float FormationRadius_s00db_86a0(int count, float spacing) { return (float)sqrt((float)count * spacing * spacing); }
+// Squared length that adds x, z, y in turn: retail's code at the four sites below adds the squares in that order.
+__forceinline float LengthSquared_s00db_86a0(const Vector3& v) { float r = v.x * v.x; r += v.z * v.z; r += v.y * v.y; return r; }
+__forceinline float DifferenceLengthSquared_s00db_86a0(const Vector3& a, const Vector3& b) { return LengthSquared_s00db_86a0(cSPVector3(a.x - b.x, a.y - b.y, a.z - b.z)); }
 // @ 0x00db86a0
 void cGroupFollower::Update(float dt)
 {
@@ -17356,8 +17364,9 @@ void cGroupFollower::Update(float dt)
         mbReset = false;
     }
 
-    if (mpTarget) {
-        if (!mpTarget->mbAlive) {
+    Object_s00db_86a0* target = mpTarget;
+    if (target) {
+        if (!target->mbAlive) {
             Object_s00db_86a0* t = mpTarget;
             if (t) {
                 mpTarget = 0;
@@ -17367,18 +17376,15 @@ void cGroupFollower::Update(float dt)
         }
         CastIface* ci;
         if (!mpTarget || !(ci = (CastIface*)mpTarget->Cast(0x017f243b)) || !ci->IsBusy()) {
-            Vector3 pos = *mpTarget->GetPosition();
-            if (mTargetPos != pos) {
+            cSPVector3 pos = *mpTarget->GetPosition();
+            if (rw::math::fpu::operator!=(mTargetPos, pos)) {
                 mTargetPos = pos;
                 float r = mRadius;
                 if (r > 0.0f)
                     r = r * r;
                 else
                     r = 100.0f;
-                float dz = mPathGoal.z - mTargetPos.z;
-                float dy = mPathGoal.y - mTargetPos.y;
-                float dx = mPathGoal.x - mTargetPos.x;
-                mbRepath = (dz * dz + dy * dy + dx * dx > r) ? true : false;
+                mbRepath = DistanceSquared_s00db_86a0(mPathGoal, mTargetPos) > r;
                 if (mbRepath)
                     mPathGoal = pos;
             }
@@ -17387,7 +17393,7 @@ void cGroupFollower::Update(float dt)
 
     float spacing = mSpacing * 2.0f;
     bool grew = false;
-    float spread = sqrtf_s00db_86a0((float)(int)(mMembersEnd - mMembersBegin) * spacing * spacing);
+    float spread = FormationRadius_s00db_86a0((int)(mMembersEnd - mMembersBegin), mSpacing * 2.0f);
     if (spread > mSpread) {
         grew = true;
         mSpread = spread;
@@ -17397,11 +17403,7 @@ void cGroupFollower::Update(float dt)
     if (mbRepath) {
         mPathIndex = 0;
         mPath.clear();
-        const Vector3* lp = mpLeader->GetPosition();
-        float dz = lp->z - mTargetPos.z;
-        float dy = lp->y - mTargetPos.y;
-        float dx = lp->x - mTargetPos.x;
-        if (dz * dz + dy * dy + dx * dx > 10000.0f) {
+        if (DistanceSquared_s00db_86a0(*mpLeader->GetPosition(), mTargetPos) > 10000.0f) {
             ((CAStar*)((Pathfinder*)SP::GamePathManager()))->release(this);
             Object_s00db_86a0* leader = mpLeader;
             ((Pathfinder*)SP::GamePathManager())->FindPath(&gAStarSearchLandAvoidCities, leader->GetPosition(), &mTargetPos,
@@ -17413,136 +17415,120 @@ void cGroupFollower::Update(float dt)
         mState = 1;
     }
 
-    if (mPath.mpBegin == mPath.mpEnd)
-        return;
+    if (!mPath.empty()) {
 
-    Vector3 wp = mPath[mPathIndex].pos;
-    bool isLast = mPathIndex == mPath.size() - 1;
-    if (isLast) {
-        wp = mTargetPos;
-    } else {
-        const Vector3* lp = mpLeader->GetPosition();
-        float dx = lp->x - wp.x;
-        float dz = lp->z - wp.z;
-        float dy = lp->y - wp.y;
-        if (spacing * spacing > dx * dx + dz * dz + dy * dy) {
-            mPathIndex += 1;
-            wp = mPath[mPathIndex].pos;
-            mState = 1;
-        }
-    }
-
-    PlanetModel_s00db_86a0* planet = ((PlanetModel_s00db_86a0*)SP::PlanetModel());
-    Quaternion orient;
-    planet->BuildSurfaceOrientation(&orient, &wp);
-    Matrix3 mat;
-    Matrix3FromQuaternion(&mat, &orient);
-
-    if (((SP::cActionCircle_s00af_9aa0*)&mFormation)->IsNonDefault() && !grew) {
-        Vector3 p = wp;
-        mFormation.mPosition = p;
-        mFormation.mOrientation = *(const RwQuaternion*)&orient;
-    } else {
-        ((SP::cActionCircle_s00af_9aa0*)&mFormation)->SetRelative((SP::cSPVector3_s00af_9aa0 const*)&wp, (const rwQuat*)&orient, spacing);
-        ((cSurfaceDecal*)&mFormation)->Emit(0, mSpacing);
-    }
-
-    int mode;
-    bool flag;
-    Creature_s00db_86a0* cr;
-    if (mpLeader && (cr = (Creature_s00db_86a0*)mpLeader->Cast(0xce9f6639)) != 0) {
-        mode = cr->GetMode();
-        flag = cr->bF90;
-    } else {
-        mode = 2;
-        flag = false;
-    }
-    if (mCallback && (((ObjectView*)mpLeader)->v58() || mode == 2 || (flag && mode == 1)))
-        mCallback(this, &mFormation, 1);
-    else
-        ((SP::cActionCircle_s00af_ab70*)&mFormation)->ClearSlots();
-
-    if (mState == 2 || mState == 1) {
-        ApplyFormation(&mat);
-        mState = 0;
-    }
-
-    mAvgDistSq = 0.0f;
-    float minSpeed = kPartyWalkSpeedA;
-    float maxSpeed = gGroupMaxSpeed;
-    if (isLast && mRadius > 1.5258789e-05f) {
-        minSpeed = max_(minSpeed, mRadius);
-        maxSpeed = max_(maxSpeed, mRadius);
-    }
-
-    for (Object_s00db_86a0 **it = mMembersBegin, **itEnd = mMembersEnd; it != itEnd; ++it) {
-        Object_s00db_86a0* obj = *it;
-        int key;
-        if (obj)
-            key = (int)obj->Cast(0x017f243b);
-        else
-            key = 0;
-        MemberInfo& info = mInfo[obj];
-        Vector3 target = mTargetPos;
-        if (info.mSlot == -2) {
-            const Vector3* p = obj->GetPosition();
-            float dx = p->x - mTargetPos.x;
-            float dz = p->z - mTargetPos.z;
-            float dy = p->y - mTargetPos.y;
-            mAvgDistSq += dx * dx + dz * dz + dy * dy;
+        cSPVector3 wp = mPath[mPathIndex].pos;
+        bool isLast = mPathIndex == mPath.size() - 1;
+        if (!isLast) {
+            if (DifferenceLengthSquared_s00db_86a0(*mpLeader->GetPosition(), wp) < spacing * spacing) {
+                mPathIndex += 1;
+                wp = mPath[mPathIndex].pos;
+                mState = 1;
+            }
         } else {
-            FormationSlot* slot;
-            if (info.mSlot < 0 || (slot = mFormation.GetSlot(info.mSlot)) == 0) {
-                obj->StopMoving();
-                mState = 2;
-                continue;
-            }
-            if (slot->mbTaken && (slot->mOwnerRef != 0 || ((cEapdMessage*)slot)->GetType() != key)) {
-                obj->StopMoving();
-                info.mSlot = -1;
-                mState = 2;
-                mRepathTimer = 0.0f;
-                continue;
-            }
-            slot->Assign(key);
-            const Vector3& o = slot->mOffset;
-            Vector3 dir;
-            dir.x = o.z * mat.m[2][0] + o.y * mat.m[1][0] + o.x * mat.m[0][0] + wp.x;
-            dir.y = o.x * mat.m[0][1] + o.z * mat.m[2][1] + o.y * mat.m[1][1] + wp.y;
-            dir.z = o.x * mat.m[0][2] + o.z * mat.m[2][2] + o.y * mat.m[1][2] + wp.z;
-            target = planet->DirectionToSurfacePosition(dir);
-            const Vector3* p = obj->GetPosition();
-            float dz = p->z - target.z;
-            float dx = p->x - target.x;
-            float dy = p->y - target.y;
-            float d = dx * dx + dz * dz + dy * dy;
-            info.mDistSq = d;
-            mAvgDistSq += d;
+            wp = mTargetPos;
         }
 
-        if (info.mTimeNear < 1.5258789e-05f) {
-            LocoState* loco = ((LocoState*)((Spatial*)obj)->GetContext());
-            bool move = true;
-            if (loco->mHasGoal != 0) {
-                const Vector3* g = loco->GetGoal();
-                float dx = g->x - target.x;
-                float dz = g->z - target.z;
-                float dy = g->y - target.y;
-                move = dx * dx + dz * dz + dy * dy > minSpeed * minSpeed;
-            }
-            if (move) {
-                Creature_s00db_86a0* c = (Creature_s00db_86a0*)obj->Cast(0xce9f6639);
-                if (c)
-                    c->MoveToPointAtSpeed(2, &target, minSpeed, maxSpeed);
-                else
-                    obj->MoveTo(&target, minSpeed, maxSpeed, 0);
-            }
+        PlanetModel_s00db_86a0* planet = ((PlanetModel_s00db_86a0*)SP::PlanetModel());
+        RwQuaternion orient;
+        planet->BuildSurfaceOrientation(&orient, &wp);
+        Matrix3 mat;
+        Matrix3FromQuaternion(&mat, &orient);
+
+        if ((uint8_t)((SP::cActionCircle_s00af_9aa0*)&mFormation)->IsNonDefault() && !grew) {
+            cSPVector3 p = wp;
+            mFormation.mPosition = p;
+            mFormation.mOrientation = orient;
+        } else {
+            ((SP::cActionCircle_s00af_9aa0*)&mFormation)->SetRelative((SP::cSPVector3_s00af_9aa0 const*)&wp, (const rwQuat*)&orient, spacing);
+            ((cSurfaceDecal*)&mFormation)->Emit(0, mSpacing);
         }
-        if (obj->IsNearGoal() && isLast)
-            mInfo[obj].mTimeNear += dt;
+
+        int mode;
+        bool flag;
+        Creature_s00db_86a0* cr;
+        if (mpLeader && (cr = (Creature_s00db_86a0*)mpLeader->Cast(0xce9f6639)) != 0) {
+            mode = cr->GetMode();
+            flag = cr->bF90;
+        } else {
+            mode = 2;
+            flag = false;
+        }
+        if (mCallback && (((ObjectView*)mpLeader)->v58() || mode == 2 || (flag && mode == 1)))
+            mCallback(this, &mFormation, 1);
+        else
+            ((SP::cActionCircle_s00af_ab70*)&mFormation)->ClearSlots();
+
+        if (mState == 2 || mState == 1) {
+            ApplyFormation(&mat);
+            mState = 0;
+        }
+
+        mAvgDistSq = 0.0f;
+        float minSpeed = kPartyWalkSpeedA;
+        float maxSpeed = gGroupMaxSpeed;
+        if (isLast && mRadius > 1.5258789e-05f) {
+            minSpeed = max_(minSpeed, mRadius);
+            maxSpeed = max_(maxSpeed, mRadius);
+        }
+
+        for (Object_s00db_86a0 **it = mMembersBegin, **itEnd = mMembersEnd; it != itEnd; ++it) {
+            Object_s00db_86a0* obj = *it;
+            int key;
+            if (obj)
+                key = (int)obj->Cast(0x017f243b);
+            else
+                key = 0;
+            MemberInfo& info = GetInfo(obj);
+            cSPVector3 target = mTargetPos;
+            if (info.mSlot == -2) {
+                mAvgDistSq += DifferenceLengthSquared_s00db_86a0(*obj->GetPosition(), mTargetPos);
+            } else {
+                FormationSlot* slot = info.mSlot >= 0 ? mFormation.GetSlot(info.mSlot) : 0;
+                if (!slot) {
+                    obj->StopMoving();
+                    mState = 2;
+                    continue;
+                }
+                if (slot->mbTaken && (slot->mOwnerRef != 0 || ((cEapdMessage*)slot)->GetType() != key)) {
+                    obj->StopMoving();
+                    info.mSlot = -1;
+                    mState = 2;
+                    mRepathTimer = 0.0f;
+                    continue;
+                }
+                slot->Assign(key);
+                const Vector3& o = slot->mOffset;
+                float x = o.z * mat.m[2][0] + o.y * mat.m[1][0] + o.x * mat.m[0][0];
+                float y = o.x * mat.m[0][1] + o.z * mat.m[2][1] + o.y * mat.m[1][1];
+                float z = o.x * mat.m[0][2] + o.z * mat.m[2][2] + o.y * mat.m[1][2];
+                cSPVector3 dir(x + wp.x, y + wp.y, z + wp.z);
+                target = planet->DirectionToSurfacePosition(dir);
+                float d = DifferenceLengthSquared_s00db_86a0(*obj->GetPosition(), target);
+                info.mDistSq = d;
+                mAvgDistSq += d;
+            }
+
+            if (info.mTimeNear < 1.5258789e-05f) {
+                LocoState* loco = ((LocoState*)((Spatial*)obj)->GetContext());
+                bool move = true;
+                if (loco->mHasGoal != 0) {
+                    move = DifferenceLengthSquared_s00db_86a0(*loco->GetGoal(), target) > minSpeed * minSpeed;
+                }
+                if (move) {
+                    Creature_s00db_86a0* c = (Creature_s00db_86a0*)obj->Cast(0xce9f6639);
+                    if (c)
+                        c->MoveToPointAtSpeed(2, &target, minSpeed, maxSpeed);
+                    else
+                        obj->MoveTo(&target, minSpeed, maxSpeed, 0);
+                }
+            }
+            if (obj->IsNearGoal() && isLast)
+                GetInfo(obj).mTimeNear += dt;
+        }
+
+        mAvgDistSq = mAvgDistSq / (float)(unsigned)(mMembersEnd - mMembersBegin);
     }
-
-    mAvgDistSq = mAvgDistSq / (float)(unsigned)(mMembersEnd - mMembersBegin);
 }
 
 // @ 0x00db90c0
