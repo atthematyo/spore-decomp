@@ -184,8 +184,31 @@ inline void DestroyRange(T* first, T* last)
         first->~T();
 }
 
+// eastl::vector's out-of-line members for elements that copy as bytes.  Retail's copies for four-byte elements are
+// 0x004cd3c0 (resize), 0x004cea40 (DoInsertValues) and 0x004558a0 (DoInsertValue), built without optimisation in
+// another file; this file's own instances lost at link time, but the compiler saw them here.
 template <typename T>
-__declspec(noinline) void SpVector<T>::resize(size_type n)
+inline T* CopyBackwardTrivial(const T* first, const T* last, T* resultEnd)
+{
+    return (T*)memmove(resultEnd - (last - first), first, (size_t)((const char*)last - (const char*)first));
+}
+template <typename T>
+inline void FillTrivial(T* first, T* last, const T& value)
+{
+    for (const T temp = value; first != last; ++first)
+        *first = temp;
+}
+template <typename T>
+inline T* FillNTrivial(T* first, unsigned int n, const T& value)
+{
+    for (const T temp = value; n > 0; --n, ++first)
+        *first = temp;
+    return first;
+}
+inline unsigned int GetNewCapacity(unsigned int currentCapacity) { return (currentCapacity > 0) ? (2 * currentCapacity) : 1; }
+
+template <typename T>
+void SpVector<T>::resize(size_type n)
 {
     if (n > (size_type)(this->mpEnd - this->mpBegin))
         DoInsertValues(this->mpEnd, n - (size_type)(this->mpEnd - this->mpBegin), T());
@@ -193,7 +216,7 @@ __declspec(noinline) void SpVector<T>::resize(size_type n)
         erase(this->mpBegin + n, this->mpEnd);
 }
 template <typename T>
-__declspec(noinline) void SpVector<T>::DoInsertValues(T* position, size_type n, const T& value)
+void SpVector<T>::DoInsertValues(T* position, size_type n, const T& value)
 {
     if (n <= (size_type)(this->mpCapacity - this->mpEnd)) {
         if (n > 0) {
@@ -201,48 +224,28 @@ __declspec(noinline) void SpVector<T>::DoInsertValues(T* position, size_type n, 
             const size_type nExtra = (size_type)(this->mpEnd - position);
             T* const pEnd = this->mpEnd;
             if (n < nExtra) {
-                memmove(this->mpEnd, this->mpEnd - n, n * sizeof(T));
+                CopyTrivial(this->mpEnd - n, this->mpEnd, this->mpEnd);
                 this->mpEnd += n;
-                memmove(position + n, position, (nExtra - n) * sizeof(T));
-                for (T* p = position; p != position + n; ++p) *p = temp;
+                CopyBackwardTrivial(position, pEnd - n, pEnd);
+                FillTrivial(position, position + n, temp);
             } else {
-                for (size_type i = 0; i < n - nExtra; ++i) this->mpEnd[i] = temp;
+                FillNTrivial(this->mpEnd, n - nExtra, temp);
                 this->mpEnd += n - nExtra;
-                memmove(this->mpEnd, position, nExtra * sizeof(T));
+                CopyTrivial(position, pEnd, this->mpEnd);
                 this->mpEnd += nExtra;
-                for (T* p = position; p != pEnd; ++p) *p = temp;
+                FillTrivial(position, pEnd, temp);
             }
         }
     } else {
         const size_type nPrevSize = (size_type)(this->mpEnd - this->mpBegin);
-        const size_type nGrowSize = (nPrevSize > 0) ? (2 * nPrevSize) : 1;
+        const size_type nGrowSize = GetNewCapacity(nPrevSize);
         const size_type nNewSize = (nGrowSize > (nPrevSize + n)) ? nGrowSize : (nPrevSize + n);
         T* const pNewData = DoAllocate(nNewSize);
-        T* pNewEnd = (T*)memmove(pNewData, this->mpBegin, (char*)position - (char*)this->mpBegin) + (position - this->mpBegin);
-        for (size_type i = 0; i < n; ++i) pNewEnd[i] = value;
-        pNewEnd = (T*)memmove(pNewEnd + n, position, (char*)this->mpEnd - (char*)position) + (this->mpEnd - position);
-        if (this->mpBegin) EASTL_allocator_deallocate(this->mpBegin);
-        this->mpBegin = pNewData;
-        this->mpEnd = pNewEnd;
-        this->mpCapacity = pNewData + nNewSize;
-    }
-}
-template <typename T>
-__declspec(noinline) void SpVector<T>::DoInsertValue(T* position, const T& value)
-{
-    if (this->mpEnd != this->mpCapacity) {
-        const T temp = value;
-        memmove(position + 1, position, (char*)this->mpEnd - (char*)position);
-        *position = temp;
-        ++this->mpEnd;
-    } else {
-        const size_type nPrevSize = (size_type)(this->mpEnd - this->mpBegin);
-        const size_type nNewSize = (nPrevSize > 0) ? (2 * nPrevSize) : 1;
-        T* const pNewData = DoAllocate(nNewSize);
-        T* pNewEnd = (T*)memmove(pNewData, this->mpBegin, (char*)position - (char*)this->mpBegin) + (position - this->mpBegin);
-        *pNewEnd = value;
-        pNewEnd = (T*)memmove(pNewEnd + 1, position, (char*)this->mpEnd - (char*)position) + (this->mpEnd - position);
-        if (this->mpBegin) EASTL_allocator_deallocate(this->mpBegin);
+        T* pNewEnd = CopyTrivial(this->mpBegin, position, pNewData);
+        FillNTrivial(pNewEnd, n, value);
+        pNewEnd = CopyTrivial(position, this->mpEnd, pNewEnd + n);
+        if (this->mpBegin)
+            EASTL_allocator_deallocate(this->mpBegin);
         this->mpBegin = pNewData;
         this->mpEnd = pNewEnd;
         this->mpCapacity = pNewData + nNewSize;
