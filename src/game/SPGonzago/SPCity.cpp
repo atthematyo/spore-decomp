@@ -19532,54 +19532,62 @@ void _E445()
     gPropDesc_mMessiahTimer = d;
 }
 
-struct Be4kVec { void** begin; void** cur; void** cap; };
+struct Be4kVec { void** begin; void** cur; void** cap; int allocator[2]; };
+struct Be4kList {
+  int** begin;
+  int** end;
+  int*& operator[](const int& index) { return begin[index]; }
+};
+struct Be4kOwnerPart {
+  virtual void v00();
+  virtual void v04();
+  virtual void v08();
+  virtual void v0c();
+  virtual int GetCivilizationId();                 // +0x10
+};
+struct Be4kHead {
+  virtual void h00();
+  char pad004[0x504];
+};
+struct Be4kOwned : Be4kHead, Be4kOwnerPart {       // the owner part is a base class at +0x508
+  char pad50c[0xb20 - 0x50c];
+  int mType;                                       // +0xb20
+};
 
-static void Be4kVecPush(Be4kVec* v, void* obj)
+struct Be4kRef { void* object; };
+
+// Appends a counted reference to the object.
+static __forceinline void Be4kVecPush(Be4kVec* v, void* obj)
 {
+  Be4kRef ref;
+  ref.object = obj;
+  if (ref.object) ((void (__thiscall*)(void*))VFn(ref.object, 0xc))(ref.object);
   if (v->cur < v->cap) {
-    void** slot = v->cur;
-    v->cur = slot + 1;
+    void** slot = v->cur++;
     if (slot) {
-      *slot = obj;
-      if (obj) ((void (__thiscall*)(void*))VFn(obj, 0xc))(obj);
+      *slot = ref.object;
+      if (ref.object) ((void (__thiscall*)(void*))VFn(ref.object, 0xc))(ref.object);
     }
   } else {
-    void* tmp = obj;
-    ((void (__thiscall*)(void*, void**, void**))FUN_00ae6d20)(v, v->cur, &tmp);
-    obj = tmp;
+    ((void (__thiscall*)(void*, void**, const Be4kRef*))FUN_00ae6d20)(v, v->cur, &ref);
   }
-  if (obj) ((void (__thiscall*)(void*))VFn(obj, 8))(obj);
+  if (ref.object) ((void (__thiscall*)(void*))VFn(ref.object, 8))(ref.object);
 }
 
 // @ 0x00be45b0
 extern "C" void FUN_00be45b0(SP::cCivilization* civFilter, int ownerFilter) throw(...)
 {
   void* mgr = SP::NounManager();
-  int* v = (int*)((void* (__thiscall*)(void*, int, int, int, int, int))FUN_00b21340)(
-      mgr, 0xcd7d10, 0xd3d420, 0xbe2e60, 0xb1e500, 0x24270c5);
-  int n = (*(int*)((char*)v + 8) - *(int*)((char*)v + 4)) >> 2;
+  Be4kList& list = *(Be4kList*)((char*)((void* (__thiscall*)(void*, int, int, int, int, int))FUN_00b21340)(
+      mgr, 0xcd7d10, 0xd3d420, 0xbe2e60, 0xb1e500, 0x24270c5) + 4);
+  const int n = (int)(list.end - list.begin);
   Be4kVec vec;
   vec.begin = 0;
   vec.cur = 0;
   vec.cap = 0;
   for (int i = 0; i < n; ++i) {
-    int* elem = ((int**)((char*)v + 4))[i];
-    if (ownerFilter == 0) {
-      int* p = *(int**)(*(int*)((char*)elem + 0x518) + 0x114);
-      if (p) {
-        int* q = (int*)((int (__thiscall*)(void*, int))VFn(p, 0xb8))(p, 0x137e8e0);
-        if (q && (*(int*)((char*)q + 0xb20) == 0 || *(int*)((char*)q + 0xb20) == 1)) {
-          if (civFilter != 0) {
-            int u = ((int (__thiscall*)(void*))VFn((char*)q + 0x508, 0x10))((char*)q + 0x508);
-            if (SP::NounManager()->GetCivilizationById(u) != civFilter)
-              continue;
-          }
-          void* obj = (char*)elem + 0x504;
-          if (obj) ((void (__thiscall*)(void*))VFn(obj, 0xc))(obj);
-          Be4kVecPush(&vec, obj);
-        }
-      }
-    } else {
+    int* elem = list[i];
+    if (ownerFilter != 0) {
       int* p5 = *(int**)((char*)elem + 0x5d8);
       if (p5) {
         int* q = (int*)((int (__thiscall*)(void*, int))VFn(p5, 0xb8))(p5, 0x17f243b);
@@ -19588,17 +19596,28 @@ extern "C" void FUN_00be45b0(SP::cCivilization* civFilter, int ownerFilter) thro
           int* d = (int*)((int (__thiscall*)(void*, int))VFn(q, 0xc))(q, 0x436f315);
           if ((a && ((int (__thiscall*)(void*))VFn(a, 0x84))(a) == ownerFilter) ||
               (d && (int)((cCreatureLike_s00bc_e5c0*)d)->GetCommunity() == ownerFilter)) {
-            void* obj = (char*)elem + 0x504;
-            if (obj) ((void (__thiscall*)(void*))VFn(obj, 0xc))(obj);
-            Be4kVecPush(&vec, obj);
+            Be4kVecPush(&vec, (char*)elem + 0x504);
           }
+        }
+      }
+    } else {
+      int* p = *(int**)(*(int*)((char*)elem + 0x518) + 0x114);
+      if (p) {
+        Be4kOwned* q = (Be4kOwned*)((int (__thiscall*)(void*, int))VFn(p, 0xb8))(p, 0x137e8e0);
+        if (q && (q->mType == 0 || q->mType == 1)) {
+          if (civFilter != 0) {
+            if (SP::NounManager()->GetCivilizationById(q->GetCivilizationId()) != civFilter)
+              continue;
+          }
+          Be4kVecPush(&vec, (char*)elem + 0x504);
         }
       }
     }
   }
-  int m = (int)((char*)vec.cur - (char*)vec.begin) >> 2;
+  void** const first0 = vec.begin;
+  const int m = (int)(vec.cur - first0);
   for (int i = 0; i < m; ++i) {
-    int* obj = ((int**)vec.begin)[i];
+    int* obj = (int*)first0[i];
     if (g_pCitySimulator_0167a690 == 0) {
       void* p = operator new[](0x40, "Simulator/SimSingleton", 0, 0, 0, 0);
       if (p == 0)
@@ -19609,58 +19628,47 @@ extern "C" void FUN_00be45b0(SP::cCivilization* civFilter, int ownerFilter) thro
     ((Ns00ae6240::cCitySimulator*)g_pCitySimulator_0167a690)->AddSubsystem((Ns00ae6240::IQuery04*)obj);
   }
   void* mgr2 = SP::NounManager();
-  int* v2 = (int*)((void* (__thiscall*)(void*, int, int, int, int, int))FUN_00b21340)(
-      mgr2, 0xcd7d10, 0xd3d420, 0xae72d0, 0xb1e500, 0x18c6de8);
-  int n2 = (*(int*)((char*)v2 + 8) - *(int*)((char*)v2 + 4)) >> 2;
+  Be4kList& list2 = *(Be4kList*)((char*)((void* (__thiscall*)(void*, int, int, int, int, int))FUN_00b21340)(
+      mgr2, 0xcd7d10, 0xd3d420, 0xae72d0, 0xb1e500, 0x18c6de8) + 4);
+  const int n2 = (int)(list2.end - list2.begin);
   for (int i = 0; i < n2; ++i) {
-    int* elem = ((int**)((char*)v2 + 4))[i];
-    int t = *(int*)((char*)elem + 0xb20);
-    if (t == 0 || t == 1) {
-      if (civFilter != 0) {
-        int u = ((int (__thiscall*)(void*))VFn((char*)elem + 0x508, 0x10))((char*)elem + 0x508);
-        if (SP::NounManager()->GetCivilizationById(u) != civFilter)
+    Be4kOwned* elem = (Be4kOwned*)list2[i];
+    if (elem->mType != 0 && elem->mType != 1)
+      continue;
+    if (civFilter != 0) {
+      if (SP::NounManager()->GetCivilizationById(elem->GetCivilizationId()) != civFilter)
+        continue;
+    }
+    int* pi = (int*)((Be4kThis*)elem)->FUN_00ca71d0();
+    if (pi[4] == (elem->mType != 0) + 2) {
+      int* r2 = *(void**)pi ? (int*)((int (__thiscall*)(void*, int))VFn(*(void**)pi, 0xc))(*(void**)pi, 0x3d5c477) : 0;
+      if (ownerFilter != 0 && *(int*)pi != ownerFilter) {
+        if (!r2)
+          continue;
+        int* r3 = (int*)((int (__thiscall*)(void*))VFn(r2, 0x30))(r2);
+        if ((r3 ? ((int (__thiscall*)(void*, int))VFn(r3, 0xc))(r3, 0xee9b2232) : 0) != ownerFilter)
           continue;
       }
-      int* pi = (int*)((Be4kThis*)elem)->FUN_00ca71d0();
-      if (pi[4] == (t != 0) + 2) {
-        int* r2 = 0;
-        if (*(void**)pi) r2 = (int*)((int (__thiscall*)(void*, int))VFn(*(void**)pi, 0xc))(*(void**)pi, 0x3d5c477);
-        if (ownerFilter == 0 || *(int*)pi == ownerFilter) {
-          ((CStub_s00c9_ef20*)elem)->FUN_00c9f250();
-          ((Be4kThis*)elem)->FUN_00cac000(0, 0xc, 0);
-        } else if (r2) {
-          int* r3 = (int*)((int (__thiscall*)(void*))VFn(r2, 0x30))(r2);
-          int ok;
-          if (r3 == 0)
-            ok = (ownerFilter == 0);
-          else
-            ok = (((int (__thiscall*)(void*, int))VFn(r3, 0xc))(r3, 0xee9b2232) == ownerFilter);
-          if (ok) {
-            ((CStub_s00c9_ef20*)elem)->FUN_00c9f250();
-            ((Be4kThis*)elem)->FUN_00cac000(0, 0xc, 0);
-          }
-        }
-      } else if (pi[4] == 1) {
-        int* a = 0;
-        int* d = 0;
-        if (*(void**)pi) a = (int*)((int (__thiscall*)(void*, int))VFn(*(void**)pi, 0xc))(*(void**)pi, 0xe9cb8ba);
-        if (*(void**)pi) d = (int*)((int (__thiscall*)(void*, int))VFn(*(void**)pi, 0xc))(*(void**)pi, 0x436f315);
-        if (a && ((int (__thiscall*)(void*))VFn(a, 0x84))(a) == ownerFilter) {
-          ((CStub_s00c9_ef20*)elem)->FUN_00c9f250();
-          ((Be4kThis*)elem)->FUN_00cac000(0, 0xc, 0);
-        } else if (d && (int)((cCreatureLike_s00bc_e5c0*)d)->GetCommunity() == ownerFilter) {
-          ((CStub_s00c9_ef20*)elem)->FUN_00c9f250();
-          ((Be4kThis*)elem)->FUN_00cac000(0, 0xc, 0);
-        }
-      }
+    } else {
+      if (pi[4] != 1)
+        continue;
+      int* a = *(void**)pi ? (int*)((int (__thiscall*)(void*, int))VFn(*(void**)pi, 0xc))(*(void**)pi, 0xe9cb8ba) : 0;
+      int* d = *(void**)pi ? (int*)((int (__thiscall*)(void*, int))VFn(*(void**)pi, 0xc))(*(void**)pi, 0x436f315) : 0;
+      if (!(a && ((int (__thiscall*)(void*))VFn(a, 0x84))(a) == ownerFilter) &&
+          !(d && (int)((cCreatureLike_s00bc_e5c0*)d)->GetCommunity() == ownerFilter))
+        continue;
     }
+    ((CStub_s00c9_ef20*)elem)->FUN_00c9f250();
+    ((Be4kThis*)elem)->FUN_00cac000(0, 0xc, 0);
   }
-  for (void** pp = vec.begin; pp != vec.cur; ++pp) {
+  void** const first = vec.begin;
+  void** const last = vec.cur;
+  for (void** pp = first; pp < last; ++pp) {
     void* o = *pp;
     if (o) ((void (__thiscall*)(void*))VFn(o, 8))(o);
   }
-  if (vec.begin && ((int*)vec.begin)[-1] != 0)
-    operator delete[](vec.begin);
+  if (first && ((int*)first)[-1] != 0)
+    operator delete[](first);
 }
 
 // globals this file uses, with the values the game starts with
