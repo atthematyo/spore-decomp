@@ -6032,7 +6032,27 @@ struct LocRequest {
     int       mField70;                                    // +0x70
 
     LocRequest(const LocRequest& o);                       // 0x00b46d90 (copy ctor, thiscall ret 4)
-    LocRequest() {}
+    LocRequest()                                           // an empty request: no waypoints, the default destination, type 0
+    {
+        mpBegin = 0;
+        ((int*)this)[1] = 0;
+        ((int*)this)[2] = 0;
+        mDst.x = gDefaultDstX;
+        mDst.y = gDefaultDstY;
+        mDst.z = gDefaultDstZ;
+        mGoalStopDistance = 1.0f;
+        *(int*)&pad24[0] = 0;
+        *(char*)&pad24[0x28] = 0;
+        mField50.x = 0.0f;
+        mField50.y = 0.0f;
+        mField50.z = 0.0f;
+        mType = 0;
+        mAcceptableStopDistance = 2.0f;
+        mField64 = 0.9f;
+        mPrevDistance = 3.402823466e+38f;
+        mElapsed = 0.0f;
+        mField70 = 0;
+    }
     ~LocRequest()                                          // heap block freed through the array cookie check
     {
         if (mpBegin && ((int*)mpBegin)[-1] != 0)
@@ -8950,66 +8970,70 @@ void* VecHeader::Insert16(Elem16_s00d5_9b00* pos, const Elem16_s00d5_9b00* pValu
         mpBegin = pNew;
     }}
 
+// Vector helpers of the follow behaviour (d5a260 helpers)
+static inline cSPVector3 VecScale(cSPVector3 v, float s) { return cSPVector3(v.x * s, v.y * s, v.z * s); }
+static inline cSPVector3 VecScale(float s, const Vector3& v) { return cSPVector3(s * v.x, s * v.y, s * v.z); }
+static inline float VecDot(const Vector3& a, const Vector3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+static inline cSPVector3 VecAdd(const Vector3& a, const Vector3& b) { return cSPVector3(a.x + b.x, a.y + b.y, a.z + b.z); }
+static inline float VecDistance(const Vector3& a, const Vector3& b)
+{
+    float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+    return (float)sqrt(dx * dx + dy * dy + dz * dz);
+}
+static inline void VecSet(Vector3& d, const Vector3& v) { d.x = v.x; d.y = v.y; d.z = v.z; }
+template <typename T> static inline const T& MaxRef(const T& a, const T& b) { return a < b ? b : a; }
+template <typename T> static inline const T& MinRef(const T& a, const T& b) { return b < a ? b : a; }
+
+static inline float Altitude(const Vector3& p, const Vector3& g)
+{
+    return (float)sqrt(p.y * p.y + p.z * p.z + p.x * p.x) - (float)sqrt(g.z * g.z + g.y * g.y + g.x * g.x);
+}
+
 // @ 0x00d5a260
 void cFollowBehavior::Update(cSteerCtx* ctx)
 {
-    cLocoObj* obj = ctx->obj;
-    obj->funcD0h();
-    obj->GetVelocity();
+    ctx->obj->funcD0h();
+    ctx->obj->GetVelocity();
     Vector3 dir;
-    obj->GetSteerDirection(&dir);
-    float dirLen = (float)sqrt(dir.y * dir.y + dir.z * dir.z + dir.x * dir.x);
-    if (1.52587890625e-05f <= dirLen) {
-        float inv = 1.0f / dirLen;
-        dir.x = inv * dir.x;
-        dir.y = dir.y * inv;
-        dir.z = dir.z * inv;
-    } else {
+    ctx->obj->GetSteerDirection(&dir);
+    float dirLen = (float)sqrt(dir.x * dir.x + dir.z * dir.z + dir.y * dir.y);
+    if (1.52587890625e-05f > dirLen) {
         Vector3 tmp;
-        const Vector3* d = obj->GetDirection(&tmp);
-        dir.x = d->x * 0.1f;
-        dir.y = d->y * 0.1f;
-        dir.z = d->z * 0.1f;
+        VecSet(dir, VecScale(*ctx->obj->GetDirection(&tmp), 0.1f));
+    } else {
+        float inv = 1.0f / dirLen;
+        dir.x *= inv;
+        dir.y *= inv;
+        dir.z *= inv;
     }
 
-    const Vector3* pp = obj->GetPosition();
-    Vector3 pos;
-    pos.x = pp->x;
-    pos.y = pp->y;
-    pos.z = pp->z;
+    cSPVector3 pos(*ctx->obj->GetPosition());
     Vector3 fwd;
-    obj->GetDirection(&fwd);
-    float speed = obj->GetDesiredSpeed();
-    float turn = obj->mTurnRate;
-    LocRequest* req = obj->GetRequest();
+    ctx->obj->GetDirection(&fwd);
+    float speed = ctx->obj->GetDesiredSpeed();
+    float turn = ctx->obj->mTurnRate;
+    LocRequest* req = ctx->obj->GetRequest();
     PlanetModel();
 
     int type = req->mType;
     float dist;
-    if (type == 0) {
+    if (type == 0)
         dist = 0.0f;
-    } else {
-        float dz = pos.z - req->mDst.z, dy = pos.y - req->mDst.y, dx = pos.x - req->mDst.x;
-        dist = (float)sqrt(dz * dz + dy * dy + dx * dx);
-    }
+    else
+        dist = VecDistance(pos, req->mDst);
+    float goalStop = req->mGoalStopDistance;
     bool notHold3 = type != 3;
     bool stop = false;
-    if (type == 0) {
-        speed = 0.0f;
-    } else if (type != 2) {
-        float prev = req->mPrevDistance;
-        bool progressed = false;
-        if (dist >= prev) {
+    if (type != 0 && type != 2) {
+        bool progressed = dist >= req->mPrevDistance;
+        if (progressed)
             req->mElapsed = ctx->dt + req->mElapsed;
-            progressed = true;
-        }
-        if (req->mGoalStopDistance > dist) {
+        if (goalStop > dist) {
             stop = true;
-        } else if (ctx->dt * speed < dist) {
-            if (progressed && req->mAcceptableStopDistance > dist)
-                stop = true;
-        } else {
+        } else if (ctx->dt * speed >= dist) {
             speed = (dist / ctx->dt) * 0.95f;
+        } else if (progressed && req->mAcceptableStopDistance > dist) {
+            stop = true;
         }
         req->mPrevDistance = dist;
         if (stop) {
@@ -9021,101 +9045,80 @@ void cFollowBehavior::Update(cSteerCtx* ctx)
                 *(Waypoint*)&req->mDst = *first;
                 req->EraseWaypoint(first);
                 stop = false;
-                float dz = pos.z - req->mDst.z, dy = pos.y - req->mDst.y, dx = pos.x - req->mDst.x;
-                dist = (float)sqrt(dz * dz + dy * dy + dx * dx);
+                dist = VecDistance(pos, req->mDst);
             }
         }
+    } else if (req->mType == 0) {
+        speed = 0.0f;
     }
 
     if (req->mType != 0 && dist < (speed / turn) * 2.0f) {
-        float dz = req->mDst.z - pos.z, dy = req->mDst.y - pos.y, dx = req->mDst.x - pos.x;
-        float inv = 1.0f / (float)sqrt(dz * dz + dy * dy + dx * dx + 1e-08f);
-        float dot = fwd.z * (dz * inv) + fwd.y * (dy * inv) + (inv * dx) * fwd.x;
+        float dx = req->mDst.x - pos.x, dy = req->mDst.y - pos.y, dz = req->mDst.z - pos.z;
+        float inv = 1.0f / (float)sqrt(dx * dx + dy * dy + dz * dz + 1e-08f);
+        float dot = (inv * dx) * fwd.x + fwd.y * (dy * inv) + fwd.z * (dz * inv);
         if (dot < 0.5f) {
             float cap = (dist * turn) * 0.5f;
-            const float* p = &cap;
-            if (speed <= cap) p = &speed;
-            speed = *p;
+            speed = MinRef(speed, cap);
         }
     }
 
     Vector3 target;
-    target.z = pos.z + dir.z;
-    target.x = pos.x + dir.x;
-    target.y = pos.y + dir.y;
+    VecSet(target, VecAdd(pos, dir));
     float moved = Approach(ctx->obj, &target, ctx->dt, speed, turn);
-    if (moved <= 0.0f) {
-        mpCreature->mAnimMode = 0;
-        ctx->out.x = 0.0f;
-        ctx->out.y = 0.0f;
-        ctx->out.z = 0.0f;
-    } else {
-        mpCreature->mAnimMode = 5;
-        ctx->out.x = dir.x * speed;
-        ctx->out.y = dir.y * speed;
-        ctx->out.z = dir.z * speed;
+    cCreature* creature = mpCreature;
+    if (moved > 0.0f) {
+        creature->mAnimMode = 5;
+        VecSet(ctx->out, VecScale(dir, speed));
         bool oldRun = mbRun;
         if (!oldRun) {
             if (dist > 6.0f) mbRun = true;
         } else {
             if (3.0f > dist) mbRun = false;
         }
-        float dt = ctx->dt;
-        Vector3 next;
-        next.x = dt * ctx->out.x + pos.x;
-        next.y = dt * ctx->out.y + pos.y;
-        next.z = dt * ctx->out.z + pos.z;
+        cSPVector3 next(VecAdd(VecScale(ctx->dt, ctx->out), pos));
         Vector3 ground;
         PlanetModel()->DirectionToSurfacePosition(&ground, &next);
-        float h = (float)sqrt(next.x * next.x + next.z * next.z + next.y * next.y) -
-                  (float)sqrt(ground.x * ground.x + ground.y * ground.y + ground.z * ground.z);
         Vector3 nbuf;
-        const Vector3* nd;
-        float amount;
-        if (!mbRun) {
-            if (0.0f <= h) {
-                float t = (h / ctx->dt) * -1.0f;
-                float lo = -1.0f;
-                const float* p = &t;
-                if (t <= -1.0f) p = &lo;
-                nd = SP::normalized_safe(&nbuf, &next);
-                amount = *p;
+        if (mbRun) {
+            float h = Altitude(next, ground);
+            if (h < 0.0f) {
+                float t = ((h - 0.1f) / ctx->dt) * -1.0f;
+                VecSet(ctx->out, VecAdd(VecScale(*SP::normalized_safe(&nbuf, &next), t), ctx->out));
             } else {
-                float t = (h / ctx->dt) * -1.0f;
-                nd = SP::normalized_safe(&nbuf, &next);
-                amount = t;
+                float t = (6.0f - h) / ctx->dt;
+                VecSet(ctx->out, VecAdd(VecScale(*SP::normalized_safe(&nbuf, &next), MinRef(gMaxApproach, t)), ctx->out));
             }
         } else {
-            if (0.0f <= h) {
-                float t = (6.0f - h) / ctx->dt;
-                const float* p = &t;
-                if (gMaxApproach <= t) p = &gMaxApproach;
-                nd = SP::normalized_safe(&nbuf, &next);
-                amount = *p;
+            float h = Altitude(next, ground);
+            if (h < 0.0f) {
+                float t = (h / ctx->dt) * -1.0f;
+                VecSet(ctx->out, VecAdd(VecScale(*SP::normalized_safe(&nbuf, &next), t), ctx->out));
             } else {
-                float t = ((h - 0.1f) / ctx->dt) * -1.0f;
-                nd = SP::normalized_safe(&nbuf, &next);
-                amount = t;
+                float t = (h / ctx->dt) * -1.0f;
+                VecSet(ctx->out, VecAdd(VecScale(*SP::normalized_safe(&nbuf, &next), MaxRef(-1.0f, t)), ctx->out));
             }
         }
-        ctx->out.x = nd->x * amount + ctx->out.x;
-        ctx->out.z = nd->z * amount + ctx->out.z;
-        ctx->out.y = nd->y * amount + ctx->out.y;
         if (mbRun != oldRun) {
             cCreature* c = mpCreature;
-            if (!mbRun)
+            if (mbRun) {
+                if (c->mpInfo->mState > 0)
+                    c->InterruptAnimation(0x77300fb, -1, 0);
+                else
+                    c->InterruptAnimation(0x5261d78, -1, 0);
+            } else {
                 c->InterruptAnimation(0x2481db0, -1, 0);
-            else if (c->mpInfo->mState <= 0)
-                c->InterruptAnimation(0x5261d78, -1, 0);
-            else
-                c->InterruptAnimation(0x77300fb, -1, 0);
+            }
         }
+    } else {
+        creature->mAnimMode = 0;
+        ctx->out.x = 0.0f;
+        ctx->out.y = 0.0f;
+        ctx->out.z = 0.0f;
     }
 
     if (!notHold3) {
         Vector3 q2;
-        const Vector3* q = obj->GetDirection(&q2);
-        float d = q->z * req->mField50.z + q->y * req->mField50.y + q->x * req->mField50.x;
+        float d = VecDot(req->mField50, *ctx->obj->GetDirection(&q2));
         notHold3 = true;
         if (!(d > req->mField64))
             notHold3 = false;
@@ -9123,35 +9126,14 @@ void cFollowBehavior::Update(cSteerCtx* ctx)
 
     if (stop) {
         if (notHold3) {
-            LocRequest goal;
-            goal.mpBegin = 0;
-            ((int*)&goal)[1] = 0;
-            ((int*)&goal)[2] = 0;
-            goal.mDst.x = gDefaultDstX;
-            goal.mDst.y = gDefaultDstY;
-            goal.mDst.z = gDefaultDstZ;
-            goal.mGoalStopDistance = 1.0f;
-            *(int*)&goal.pad24[0] = 0;
-            *(char*)&goal.pad24[0x28] = 0;
-            goal.mField50.x = 0.0f;
-            goal.mField50.y = 0.0f;
-            goal.mField50.z = 0.0f;
-            goal.mType = 0;
-            goal.mAcceptableStopDistance = 2.0f;
-            goal.mField64 = 0.9f;
-            goal.mPrevDistance = 3.402823466e+38f;
-            goal.mElapsed = 0.0f;
-            goal.mField70 = 0;
-            ctx->obj->SetRequest(goal);
+            ctx->obj->SetRequest(LocRequest());
             ctx->obj->SetDesiredSpeed(0.0f, 1);
             ctx->out.x = 0.0f;
             ctx->out.y = 0.0f;
             ctx->out.z = 0.0f;
         } else {
             LocRequest goal(*ctx->obj->GetRequest());
-            goal.mDst.x = pos.x;
-            goal.mDst.y = pos.y;
-            goal.mDst.z = pos.z;
+            goal.mDst = pos;
             ctx->obj->SetRequest(goal);
         }
     }
