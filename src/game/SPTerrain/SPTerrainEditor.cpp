@@ -3595,6 +3595,12 @@ static __forceinline cSPVector3 Difference(const cSPVector3& a, const cSPVector3
 {
     return cSPVector3(a.x - b.x, a.y - b.y, a.z - b.z);
 }
+template <class V>
+static __forceinline cSPVector3 Normalized(const V& v)
+{
+    const float inv = (float)(1.0 / sqrt((double)v.z * (double)v.z + (double)v.y * (double)v.y + (double)v.x * (double)v.x));
+    return cSPVector3(v.x * inv, v.y * inv, v.z * inv);
+}
 static __forceinline float Dot(const cSPVector3& a, const cSPVector3& b)
 {
     return a.x * b.x + a.y * b.y + a.z * b.z;
@@ -3696,8 +3702,7 @@ bool TE::TerrainEditorStub_s00f68d50::LoadBuffersForQuadBrush(const Vec3_s00f68d
         n3.x = (*(float*)((char*)&a + ia) * 2.0f - 1.0f) * signs.x;
         n3.y = (*(float*)((char*)&a + ib) * 2.0f - 1.0f) * signs.y;
         n3.z = (*(float*)((char*)&a + ic) * 2.0f - 1.0f) * signs.z;
-        const float inv = (float)(1.0 / sqrt((double)n3.z * (double)n3.z + (double)n3.y * (double)n3.y + (double)n3.x * (double)n3.x));
-        const cSPVector3 dir(n3.x * inv, n3.y * inv, n3.z * inv);
+        const cSPVector3 dir = Normalized(n3);
         const float denom = Dot(dir, *(const cSPVector3*)&plane);
         if (denom != 0.0f)
             t = -((Dot(*(const cSPVector3*)&plane, cSPVector3(0.0f, 0.0f, 0.0f)) + plane.w) / denom);
