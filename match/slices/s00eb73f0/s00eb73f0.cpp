@@ -15,12 +15,15 @@ extern "C" char g_1488728[];
 struct Vec3 {
     float x, y, z;
     Vec3() {}
+    Vec3(const Vec3& o) : x(o.x), y(o.y), z(o.z) {}
+
     void Set(float a, float b, float c) { x = a; y = b; z = c; }
     Vec3(float a, float b, float c) : x(a), y(b), z(c) {}
 };
 struct Quat {
     float x, y, z, w;
     Quat() {}
+    Quat(const Quat& o) : x(o.x), y(o.y), z(o.z), w(o.w) {}
     Quat(float a, float b, float c, float d) : x(a), y(b), z(c), w(d) {}
     Quat operator-() const { return Quat(-x, -y, -z, -w); }
     void Set(float a, float b, float c, float d) { x = a; y = b; z = c; w = d; }
@@ -98,6 +101,14 @@ extern float gMaxVal;               // 0x015a93fc
 extern "C" Vec3 RotateTowards_00b0fd00(const Vec3& from, const Vec3& to, float t) throw(...);          // 0x00b0fd00
 Quat __cdecl sCalculateOrientation(const Vec3& a, const Vec3& b, const Quat& q, const Vec3& v);                 // 0x00eb5c00
 
+inline Vec3 operator-(Vec3 v) { return Vec3(-v.x, -v.y, -v.z); }
+inline void SetScaled(Vec3& out, const Vec3& from, float s)
+{
+    Vec3 v(from);
+    out.x = v.x * s;
+    out.y = v.y * s;
+    out.z = v.z * s;
+}
 static inline float Dot3(const Vec3& a, const Vec3& b)
 {
     return a.x * b.x + (a.y * b.y + a.z * b.z);
@@ -238,13 +249,16 @@ void CamBlend::Build()
 // Message handler. `this` is the IMessageHandler subobject at camera+4 (offsets below are
 // relative to that subobject; Build() above uses the camera's own offsets, +4).
 // ---------------------------------------------------------------------------------------------
-float  __cdecl VectorLength(const Vec3* v);                                  // 0x0040ae50
-Vec3*  __cdecl normalized_safe(Vec3* out, const Vec3* in);                   // 0x00449c20
-char   __cdecl Vector3Equal(const Vec3* a, const Vec3* b);                   // 0x004232c0
-Quat*  __cdecl QuaternionFromFacingAndUp(Quat* out, const Vec3* f, const Vec3* up);  // 0x0069b600
-Quat*  __cdecl QuaternionFromMatrix33(Quat* out, const void* m, float eps);  // 0x00472b80
-float* __cdecl QuatToMatrixRow(float* out, const Quat* q);                   // 0x007d9a50
-struct QuatCopy { float x, y, z, w; QuatCopy& Assign(const Quat& q); };      // 0x00572600 (thiscall operator=)
+struct Mat3 { float m[9]; };
+float  __cdecl VectorLength(const Vec3& v);                          // 0x0040ae50
+__declspec(noalias) Vec3   __cdecl normalized_safe(const Vec3& in);                      // 0x00449c20
+bool   __cdecl operator==(const Vec3& a, const Vec3& b);             // 0x004232c0
+Quat   __cdecl QuaternionFromFacingAndUp(const Vec3& f, const Vec3& up);  // 0x0069b600
+Quat   __cdecl QuaternionFromMatrix33(const Mat3& m, float eps);     // 0x00472b80
+Vec3&  __cdecl QuatFacing(Vec3& out, const Quat& q);                            // 0x007d9a50
+struct QuatCopy { float x, y, z, w; QuatCopy& operator=(const Quat& q); };   // 0x00572600
+
+extern Vec3 gAxis;                    // 0x015a9424
 
 enum {
     kMsgTargetPos      = 0x101b534,
@@ -291,93 +305,59 @@ struct CamMsg {
     char  pad104[0x107 - 0x104];
     char  mbSnap;                // +0x107
     char  pad108[0x114 - 0x108];
-    float mUpX, mUpY, mUpZ;      // +0x114
+    Vec3  mUp;                   // +0x114
     char  pad120[0x12c - 0x120];
-    QuatCopy mQSaved;            // +0x12c
+    Quat  mQSaved;               // +0x12c
     QuatCopy mQ1;                // +0x13c
     Quat  mQOut;                 // +0x14c
     char  pad15c[0x184 - 0x15c];
-    float mMat[9];               // +0x184
+    Mat3  mMat;                  // +0x184
 
     bool HandleMessage(uint32_t id, void* data);   // @ 0x00eb7b30
+    void SetFacing(const Vec3& facing);
 };
 
-static inline Vec3 MakeVec3(float x, float y, float z)
+static inline Vec3 Cross(const Vec3& a, const Vec3& b)
 {
-    Vec3 v;
-    v.x = x; v.y = y; v.z = z;
-    return v;
+    return Vec3(a.z * b.y - a.y * b.z, b.z * a.x - a.z * b.x, a.y * b.x - b.y * a.x);
+}
+static inline Vec3 Scale(const Vec3& v, float s)
+{
+    return Vec3(v.x * s, v.y * s, v.z * s);
+}
+
+__forceinline void CamMsg::SetFacing(const Vec3& facing)
+{
+    Vec3 up = gAxis;
+    if ((float)fabs(mUp.x * gAxis.x + mUp.y * gAxis.y + mUp.z * gAxis.z) - 1.0f < 0.01f)
+        up = gAltAxis;
+    Vec3 right = normalized_safe(Cross(facing, up));
+    up = normalized_safe(Cross(right, facing));
+    mQOut = QuaternionFromFacingAndUp(facing, up);
 }
 
 // @ 0x00eb7b30
 bool CamMsg::HandleMessage(uint32_t id, void* data)
 {
-    float* p = (float*)data;
     switch (id) {
-    case kMsgTargetPos: {
-        mTarget = *(Vec3*)p;
+    case kMsgOrientA: {
+        Quat q = *(Quat*)data;
+        Vec3 facing;
+        Vec3 d = QuatFacing(facing, q);
+        mF30 = -d.x;
+        mF1C = -d.z;
+        mF44 = -d.y;
         if (mbSnap) {
-            mZoomE8 = mZoomEC;
-            mPrev = mCur;
-        }
-        int mode = mMode;
-        if (mode == 1) {
-            if (!DebugDrawGrid()) {
-                mMode = 4;
-                mbDone = 1;
-                return true;
-            }
-            float lenT = VectorLength(&mTarget);
-            mLenC8 = lenT;
-            float lenC = VectorLength(&mCur);
-            mLenC4 = lenC;
-            mLenC0 = lenC;
-            float inv = 1.0f / lenT;
-            mDirTarget.x = mTarget.x * inv;
-            mDirTarget.y = mTarget.y * inv;
-            mDirTarget.z = mTarget.z * inv;
-            float inv2 = 1.0f / mLenC4;
-            mDirCur.x = inv2 * mCur.x;
-            mDirCur.y = mCur.y * inv2;
-            mDirCur.z = mCur.z * inv2;
-            mDirPrev = mDirCur;
-            ((CamBlend*)((char*)this - 4))->Build();
-            return true;
-        }
-        if (mode == 2) {
-            Quat q;
-            mQ1.Assign(*QuaternionFromMatrix33(&q, mMat, 0.0f));
-            *(Quat*)&mQSaved = *(Quat*)&mQ1;
-            Vec3 neg = MakeVec3(-mTarget.x, -mTarget.y, -mTarget.z);
-            Vec3 f;
-            normalized_safe(&f, &neg);
-            if (Vector3Equal(&f, &gZeroVec))
-                f = MakeVec3(1.0f, 0.0f, 0.0f);
-            Vec3 ax = MakeVec3(gAxisX, gAxisY, gAxisZ);
-            if ((float)fabs(mUpZ * gAxisZ + mUpY * gAxisY + mUpX * gAxisX) - 1.0f < 0.01f)
-                ax = gAltAxis;
-            Vec3 c = MakeVec3(f.z * ax.y - f.y * ax.z, ax.z * f.x - f.z * ax.x, f.y * ax.x - ax.y * f.x);
-            Vec3 r;
-            normalized_safe(&r, &c);
-            c = MakeVec3(r.z * f.y - r.y * f.z, f.z * r.x - r.z * f.x, r.y * f.x - f.y * r.x);
-            Vec3 u;
-            Vec3 up = *normalized_safe(&u, &c);
-            Quat qo;
-            mQOut = *QuaternionFromFacingAndUp(&qo, &f, &up);
-            return true;
-        }
-        if (mode == 3) {
-            mCur.x = mTarget.x; mPrev.x = mTarget.x;
-            mCur.y = mTarget.y; mPrev.y = mTarget.y;
-            mCur.z = mTarget.z; mPrev.z = mTarget.z;
+            mF28 = mF2C;
+            mF14 = mF18;
+            mF3C = mF40;
         }
         return true;
     }
     case kMsgTargetPosSnap: {
-        Vec3 v = *(Vec3*)p;
-        mTarget = v;
-        mCur = v;
-        mPrev = v;
+        mTarget = *(Vec3*)data;
+        mCur = *(Vec3*)data;
+        mPrev = *(Vec3*)data;
         float z = mZoomF0;
         mZoomEC = z;
         mZoomE8 = z;
@@ -388,14 +368,67 @@ bool CamMsg::HandleMessage(uint32_t id, void* data)
         }
         return true;
     }
-    case kMsgOrientA:
+    case kMsgTargetPos: {
+        mTarget = *(Vec3*)data;
+        if (mbSnap) {
+            mZoomE8 = mZoomEC;
+            mPrev = mCur;
+        }
+        int mode = mMode;
+        if (mode == 1) {
+            if (DebugDrawGrid()) {
+                float lenT = VectorLength(mTarget);
+                mLenC8 = lenT;
+                mLenC4 = VectorLength(mCur);
+                mLenC0 = mLenC4;
+                SetScaled(mDirTarget, mTarget, 1.0f / lenT);
+                SetScaled(mDirCur, mCur, 1.0f / mLenC4);
+                mDirPrev = mDirCur;
+                ((CamBlend*)((char*)this - 4))->Build();
+            } else {
+                mMode = 4;
+                mbDone = 1;
+            }
+        } else if (mode == 2) {
+            mQ1 = QuaternionFromMatrix33(mMat, 0.0f);
+            mQSaved = *(Quat*)&mQ1;
+            Vec3 f = normalized_safe(-mTarget);
+            if (f == gZeroVec)
+                f = Vec3(1.0f, 0.0f, 0.0f);
+            SetFacing(f);
+        } else if (mode == 3) {
+            mPrev = mCur = mTarget;
+        }
+        return true;
+    }
+    case kMsgInitialZoom: {
+        float z = *(float*)data;
+        mZoomEC = z;
+        mZoomE8 = mZoomEC;
+        mZoomF0 = z;
+        return true;
+    }
+    case kMsgOrientAll: {
+        Quat q = *(Quat*)data;
+        Vec3 facing;
+        Vec3 d = QuatFacing(facing, q);
+        float x = -d.x, z = -d.z, y = -d.y;
+        mF30 = x; mF2C = x; mF28 = x;
+        mF1C = z; mF18 = z; mF14 = z;
+        mF44 = y; mF40 = y; mF3C = y;
+        return true;
+    }
+    case kMsgZoom:
+        mZoomF0 = *(float*)data;
+        if (mbSnap) mZoomE8 = mZoomEC;
+        return true;
     case kMsgOrientB: {
-        float q4[4] = { p[0], p[1], p[2], p[3] };
-        float m9[9];
-        float* r = QuatToMatrixRow(m9, (Quat*)q4);
-        mF30 = -r[0];
-        mF1C = -r[2];
-        mF44 = -r[1];
+        Quat q = *(Quat*)data;
+        Vec3 facing;
+        Vec3 d = QuatFacing(facing, q);
+        mF30 = -d.x;
+        mF1C = -d.z;
+        mF44 = -d.y;
         if (mbSnap) {
             mF28 = mF2C;
             mF14 = mF18;
@@ -403,44 +436,24 @@ bool CamMsg::HandleMessage(uint32_t id, void* data)
         }
         return true;
     }
-    case kMsgOrientAll: {
-        float q4[4] = { p[0], p[1], p[2], p[3] };
-        float m9[9];
-        float* r = QuatToMatrixRow(m9, (Quat*)q4);
-        float x = -r[0], z = -r[2], y = -r[1];
-        mF30 = x; mF2C = x; mF28 = x;
-        mF1C = z; mF18 = z; mF14 = z;
-        mF44 = y; mF40 = y; mF3C = y;
-        return true;
-    }
-    case kMsgInitialZoom: {
-        float z = p[0];
-        mZoomEC = z;
-        mZoomE8 = mZoomEC;
-        mZoomF0 = z;
-        return true;
-    }
-    case kMsgZoom:
-        mZoomF0 = p[0];
-        if (mbSnap) mZoomE8 = mZoomEC;
-        return true;
     case kMsgDist1:
-        mDC = p[0];
+        mDC = *(float*)data;
         if (mbSnap) mD4 = mD8;
         return true;
     case kMsgDistAll: {
-        float z = p[0];
+        float z = *(float*)data;
         mDC = z; mD8 = z; mD4 = z;
         return true;
     }
-    case kMsgDistFC_A:
-    case kMsgDistFC_B:
-        mFC = p[0];
-        return true;
+    default:
+        return false;
     case kMsgDist100_A:
     case kMsgDist100_B:
-        m100 = p[0];
+        m100 = *(float*)data;
+        return true;
+    case kMsgDistFC_A:
+    case kMsgDistFC_B:
+        mFC = *(float*)data;
         return true;
     }
-    return false;
 }
