@@ -6,6 +6,11 @@
 #include "game/types.h"
 #include "SP/FunctionalMatch/DeclareParam.h"
 #include "EA/Stopwatch.h"
+#include "EA/Point2DT.h"
+#include "EA/UTFWin/IWindow.h"
+#include "EA/UTFWin/IWindowMgr.h"
+#include "EA/UTFWin/Message.h"
+#include "sse_helpers.h"
 #include "cSPUILayout.h"
 #include "SP/Audio/cCityMusicNoteEditor.h"
 #include "SP/Accessor.h"
@@ -66,31 +71,12 @@ extern "C" void __cdecl FUN_01022c60(RefElem* first, RefElem* last, RefElem* dst
 extern "C" void __cdecl FUN_005c1dc0(RefElem* first, RefElem* last, RefElem* dst) throw(...);           // 0x005c1dc0
 extern "C" void __cdecl FUN_00657f20(RefElem* first, RefElem* last, const RefElem& value) throw(...);            // 0x00657f20
 extern "C" void __cdecl uninitialized_fill_n_ref(RefElem* first, u32 n, const RefElem& value) throw(...);    // 0x005769d0
-struct cWindowManager;                    // defined below; SP::WindowManager returns the real IWindowMgr
-struct cWindowManager {                    // only the vtable slots this file calls
-  void** mpVtbl_00;
-  void ShowWindow58(s32 a, cUILayout* w)
-      { ((void (__thiscall*)(cWindowManager*, s32, cUILayout*))mpVtbl_00[22])(this, a, w); }  // +0x58
-  void ShowWindow5c(s32 a, cUILayout* w)
-      { ((void (__thiscall*)(cWindowManager*, s32, cUILayout*))mpVtbl_00[23])(this, a, w); }  // +0x5c
-  void SetTimerValue(s32 a, s32 value)
-      { ((void (__thiscall*)(cWindowManager*, s32, s32))mpVtbl_00[19])(this, a, value); }     // +0x4c
-};
 void __cdecl RedrawNoteDuration(cUILayout* parent, bool flag);  // 0x00ea30b0
 u32 gNoteLayoutKeys[3] = { 0xb4d7a4c9, 0x9e5eaf7d, 0xf1839789 };    // 0x014872a4
 // ---- items of slice s00ea34f0 end
 
 // Bridges to the real retail functions declared in src/game/include.  The stand-in window view keeps
 // the vtable-shaped bodies this file needs, but the layout and timer calls go to the real classes.
-enum {
-    kEditorMsgBeat      = 1,
-    kEditorMsgDragBegin = 6,
-    kEditorMsgDragEnd   = 7,
-    kEditorMsgDragMove  = 8,
-    kEditorMsgWheel     = 9,
-    kEditorMsgTimer     = 10,
-};
-
 struct Lay {
     cUILayout* m;
     Lay(cUILayout* p) : m(p) {}
@@ -104,7 +90,17 @@ struct Lay {
         { return ((cSPUILayout*)m)->SetParentWin((EA::UTFWin::IWindow*)parent, flag, name); }        // 0x008121b0
 };
 
-static inline cWindowManager* WinMgr() { return (cWindowManager*)SP::WindowManager(); } // 0x0067caa0
+using EA::UTFWin::IWindow;
+using EA::UTFWin::Message;
+typedef EA::Point2DT<float> Point2;
+// The handler's operand order for its clamps: the smaller of two is "b < a ? b : a", the larger "a > b ? a : b".
+template <class T> inline const T& Smaller(const T& a, const T& b) { return b < a ? b : a; }
+template <class T> inline const T& Larger(const T& a, const T& b) { return a > b ? a : b; }
+static inline Point2 operator-(const Point2& a, const Point2& b) { return Point2(a.x - b.x, a.y - b.y); }
+static inline bool Inside(float x, float y, float width, float height) { return x >= 0.0f && y >= 0.0f && width > x && height > y; }
+// The message's window and its mouse position, which the stand-in Msg keeps as a pointer and two floats.
+#define Sender(msg) ((IWindow*)(msg)->mpSender_04)
+#define MousePoint(msg) (*(const Point2*)&(msg)->mValueA_0c)
 static inline EA::Stopwatch* WheelTimer(Stopwatch* p) { return (EA::Stopwatch*)p; }      // 0x0093a5e0
 
 // ---- items of slice s00ea28f0 begin (TODO(rewrite): local stubs, replace by canonical classes)
@@ -311,163 +307,130 @@ bool cCityMusicNoteEditor::DoMessage(s32 eventId, Msg* msg)
 {
   bool handled = false;
   switch (msg->mType_08) {
-  case kEditorMsgBeat:
-  case kEditorMsgWheel: {
-    cUILayout* sender = msg->mpSender_04;
-    if (sender->GetID() != 0x4506b88)
-      return false;
+  case Message::kTypeMouseDown:
+    handled = mMovingNoteId_8c == 0
+              && Sender(msg)->GetId() == 0x4506b88
+              && (Sender(msg)->GetFlags() & 2) != 0;
+    if (handled) {
+      u32 note = Sender(msg)->GetCommandId();
+      cPlayerCityMusic* music = mpMusic_10;
+      mLastIndex_9c = note;
+      NoteCell* cells = music->mCells_1cc.mpBegin_00;
+      mDragCell_a0 = cells[note];
+      mMovingNoteId_8c = note + 1;
 
-    s32 delta = 0;
-    if (msg->mType_08 == 9) {
-      delta = msg->mParam_18 / mConfig_0c->mWheelIncrement_24;
-    } else if (msg->mValueB_10.mPtr == mConfig_0c->mpBeatUpKey_28) {
-      delta = 1;
-    } else if (msg->mValueB_10.mPtr == mConfig_0c->mpBeatDownKey_2c) {
-      delta = -1;
-    }
-    handled = delta != 0;
-    if (!handled)
-      return false;
+      Point2 screen = Sender(msg)->WindowToScreen(MousePoint(msg));
+      *(Point2*)&mInitialPitch_94 = Sender(msg)->GetParent()->ScreenToWindow(screen);
 
-    u32 note = sender->GetIndex();
-    float base = mpMusic_10->mpNotePitches_1e0[note];
-    if (mWheelTimer_b0.IsStopped())
-      mfWheelStart_a4 = base;
-    WheelTimer(&mWheelTimer_b0)->Restart();
-
-    float value = (float)delta * mConfig_0c->mBeatStep_1c + base;
-    value = MaxRef(MinRef(value, mConfig_0c->mBeatMax_20),
-                   mConfig_0c->mBeatStep_1c);
-    mfWheelCurrent_a8 = value;
-    if (value != base) {
-      ((SP::Audio::cPlayerCityMusic*)mpMusic_10)->SetNoteDuration(note, value);
-      FastRoundToInt23(note, value);
-    }
-    return handled;
-  }
-  case kEditorMsgDragBegin: {
-    if (mMovingNoteId_8c != 0)
-      return false;
-    cUILayout* sender = msg->mpSender_04;
-    if (sender->GetID() != 0x4506b88)
-      return false;
-    if ((sender->GetFlags() & 2) == 0)
-      return false;
-
-    handled = true;
-    u32 note = sender->GetIndex();
-    mLastIndex_9c = note;
-    mDragCell_a0 = mpMusic_10->mCells_1cc.mpBegin_00[note];
-    mMovingNoteId_8c = note + 1;
-
-    Vec2 local;
-    sender->ToLocal(&local, msg->mValueA_0c.mFloat, msg->mValueB_10.mFloat);
-    cUILayout* child = sender->GetChild();
-    Vec2 out;
-    float* pitch = child->Transform(&out, local.x, local.y);
-    mInitialPitch_94 = pitch[0];
-    mfInitialDuration_98 = pitch[1];
-
-    WinMgr()->ShowWindow58(1, Lay(mpLayout_14).FindWindowByID(0x41918a2, 1));
-    if (msg->mParam_18 != 1000)
-      return handled;
-
-    SetSoundProperty(0);
-    ((SP::Audio::cPlayerCityMusic*)mpMusic_10)->PlayNote(mLastIndex_9c);
-    mInitialNote_90 = 1;
-    return handled;
-  }
-  case kEditorMsgDragEnd: {
-    if (mMovingNoteId_8c == 0)
-      return false;
-    cUILayout* sender = msg->mpSender_04;
-    if (sender->GetID() != 0x41918a2)
-      return false;
-
-    u32 note = mMovingNoteId_8c - 1;
-    handled = true;
-    if (note != mLastIndex_9c
-        || mpMusic_10->mCells_1cc.mpBegin_00[note].mBits != mDragCell_a0.mBits)
-      ((cPlayerCityMusic_s00eb_0ea0*)mpMusic_10)->AddUndoState();
-    mMovingNoteId_8c = 0;
-    WinMgr()->ShowWindow5c(1, Lay(mpLayout_14).FindWindowByID(0x41918a2, 1));
-    if (mInitialNote_90) {
-      SetSoundProperty(1);
-      mInitialNote_90 = 0;
-    }
-    return handled;
-  }
-  case kEditorMsgDragMove: {
-    if (mMovingNoteId_8c == 0)
-      return false;
-    cUILayout* sender = msg->mpSender_04;
-    if (sender->GetID() != 0x41918a2)
-      return false;
-
-    handled = true;
-    u32 note = mMovingNoteId_8c - 1;
-    float* rect = sender->GetRect();
-    float mouseX = msg->mValueA_0c.mFloat;
-    float mouseY = msg->mValueB_10.mFloat;
-    float width = rect[2] - rect[0];
-    float height = rect[3] - rect[1];
-
-    if (mouseX >= 0.0f && mouseY >= 0.0f && width > mouseX && height > mouseY) {
-      float limitX = (width - mfSpacingX_80) - mfGridLeft_7c;
-      float limitY = (height - mfSpacingY_84) - mfNoteHeight_78;
-      float offsetX = mouseX - mInitialPitch_94;
-      float offsetY = mouseY - mfInitialDuration_98;
-
-      float snappedX = MaxRef(MinRef(offsetX, limitX), mfGridLeft_7c);
-      float snappedY = MaxRef(MinRef(offsetY, limitY), mfNoteHeight_78);
-
-      s32 newNote = (s32)((snappedX - mfGridLeft_7c) / mfSpacingX_80);
-      bool moved = false;
-      if (note != (u32)newNote) {
-        ((PlayerMusic*)mpMusic_10)->MoveNote(note, (u32)newNote);
-        note = (u32)newNote;
-        mMovingNoteId_8c = (u32)newNote + 1;
-        moved = true;
+      SP::WindowManager()->SetCaptureTarget(1, ((cSPUILayout*)mpLayout_14)->FindWindowByID(0x41918a2, true));
+      if (msg->mParam_18 == 1000) {
+        SetSoundProperty(0);
+        ((SP::Audio::cPlayerCityMusic*)mpMusic_10)->PlayNote(mLastIndex_9c);
+        mInitialNote_90 = 1;
       }
-
-      s32 pitch = (s32)mConfig_0c->mRangeMax_60
-                  - (s32)((snappedY - mfNoteHeight_78) / mfRowHeight_88);
-      if (mpMusic_10->mCells_1cc.mpBegin_00[note].mBits != (u32)pitch) {
-        ((SP::Audio::cPlayerCityMusic_s00ea_d1a0*)mpMusic_10)->SetNotePitch(note, pitch);
+    }
+    break;
+  case Message::kTypeMouseUp:
+    handled = mMovingNoteId_8c != 0 && Sender(msg)->GetId() == 0x41918a2;
+    if (handled) {
+      u32 note = mMovingNoteId_8c - 1;
+      if (note != mLastIndex_9c
+          || mpMusic_10->mCells_1cc.mpBegin_00[note].mBits != mDragCell_a0.mBits)
+        ((cPlayerCityMusic_s00eb_0ea0*)mpMusic_10)->AddUndoState();
+      mMovingNoteId_8c = 0;
+      SP::WindowManager()->ReleaseCapture(1, ((cSPUILayout*)mpLayout_14)->FindWindowByID(0x41918a2, true));
+      if (mInitialNote_90) {
+        SetSoundProperty(1);
+        mInitialNote_90 = 0;
+      }
+    }
+    break;
+  case Message::kTypeMouseMove:
+    handled = mMovingNoteId_8c != 0 && Sender(msg)->GetId() == 0x41918a2;
+    if (handled) {
+      u32 note = mMovingNoteId_8c - 1;
+      const EA::RectT<float>& area = Sender(msg)->GetPhysicalArea();
+      Point2 size = Point2(area.mRight, area.mBottom) - Point2(area.mLeft, area.mTop);
+      float mouseX = msg->mValueA_0c.mFloat;
+      float mouseY = msg->mValueB_10.mFloat;
+      if (!Inside(mouseX, mouseY, size.x, size.y)) {
+        mpMusic_10->RemoveNote(note);
+        LoopMelody();
+        ((cPlayerCityMusic_s00eb_0ea0*)mpMusic_10)->AddUndoState();
+        mMovingNoteId_8c = 0;
+        SP::WindowManager()->ReleaseCapture(1, ((cSPUILayout*)mpLayout_14)->FindWindowByID(0x41918a2, true));
         if (mInitialNote_90) {
-          ((SP::Audio::cPlayerCityMusic*)mpMusic_10)->PlayNote(note);
-          LoopMelody();
-          return handled;
+          SetSoundProperty(1);
+          mInitialNote_90 = 0;
         }
-      } else if (!moved) {
-        return handled;
-      }
-      LoopMelody();
-      return handled;
-    }
+      } else {
+        Point2 pos(mouseX - mInitialPitch_94, mouseY - mfInitialDuration_98);
+        Point2 lowest(mfGridLeft_7c, mfNoteHeight_78);
+        Point2 highest(size.x - mfSpacingX_80 - mfGridLeft_7c, size.y - mfSpacingY_84 - mfNoteHeight_78);
+        pos.x = Larger(Smaller(highest.x, pos.x), lowest.x);
+        pos.y = Larger(Smaller(highest.y, pos.y), lowest.y);
 
-    mpMusic_10->RemoveNote(note);
-    LoopMelody();
-    ((cPlayerCityMusic_s00eb_0ea0*)mpMusic_10)->AddUndoState();
-    mMovingNoteId_8c = 0;
-    WinMgr()->ShowWindow5c(1, Lay(mpLayout_14).FindWindowByID(0x41918a2, 1));
-    if (mInitialNote_90) {
-      SetSoundProperty(1);
-      mInitialNote_90 = 0;
+        bool changed = false;
+        u32 newNote = (u32)SseRoundToInt((pos.x - lowest.x) / mfSpacingX_80);
+        if (note != newNote) {
+          ((PlayerMusic*)mpMusic_10)->MoveNote(note, newNote);
+          note = newNote;
+          mMovingNoteId_8c = newNote + 1;
+          changed = true;
+        }
+
+        s32 pitch = (s32)mConfig_0c->mRangeMax_60 - SseRoundToInt((pos.y - lowest.y) / mfRowHeight_88);
+        cPlayerCityMusic* music = mpMusic_10;
+        if (music->mCells_1cc.mpBegin_00[note].mBits != (u32)pitch) {
+          ((SP::Audio::cPlayerCityMusic_s00ea_d1a0*)music)->SetNotePitch(note, pitch);
+          if (mInitialNote_90)
+            ((SP::Audio::cPlayerCityMusic*)mpMusic_10)->PlayNote(note);
+          changed = true;
+        }
+        if (changed)
+          LoopMelody();
+      }
     }
-    return handled;
+    break;
+  case Message::kTypeFocusChange:
+    if (msg->mValueA_0c.mUInt == 1 && Sender(msg)->GetId() == 0x4506b88)
+      SP::WindowManager()->SetFocus(0, (IWindow*)msg->mParam_18);
+    break;
+  case Message::kTypeKeyDown:
+  case Message::kTypeMouseWheel:
+    handled = Sender(msg)->GetId() == 0x4506b88;
+    if (handled) {
+      s32 delta = 0;
+      if (msg->mType_08 == Message::kTypeMouseWheel) {
+        delta = msg->mParam_18 / mConfig_0c->mWheelIncrement_24;
+      } else if (msg->mValueB_10.mPtr == mConfig_0c->mpBeatUpKey_28) {
+        delta = 1;
+      } else if (msg->mValueB_10.mPtr == mConfig_0c->mpBeatDownKey_2c) {
+        delta = -1;
+      }
+      handled &= delta != 0;
+      if (handled) {
+        u32 note = Sender(msg)->GetCommandId();
+        float base = mpMusic_10->mpNotePitches_1e0[note];
+        if (mWheelTimer_b0.IsStopped())
+          mfWheelStart_a4 = base;
+        WheelTimer(&mWheelTimer_b0)->Restart();
+
+        float value = (float)delta * mConfig_0c->mBeatStep_1c + base;
+        value = Larger(Smaller(mConfig_0c->mBeatMax_20, value), mConfig_0c->mBeatStep_1c);
+        mfWheelCurrent_a8 = value;
+        if (value != base) {
+          ((SP::Audio::cPlayerCityMusic*)mpMusic_10)->SetNoteDuration(note, value);
+          FastRoundToInt23(note, value);
+        }
+      }
+    }
+    break;
+  default:
+    handled = false;
+    break;
   }
-  case kEditorMsgTimer: {
-    if (msg->mValueA_0c.mUInt != 1)
-      return handled;
-    cUILayout* sender = msg->mpSender_04;
-    if (sender->GetID() != 0x4506b88)
-      return handled;
-    WinMgr()->SetTimerValue(0, msg->mParam_18);
-    return handled;
-  }
-  }
-  return false;
+  return handled;
 }
 
 // @ 0x00ea3ab0
