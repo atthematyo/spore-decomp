@@ -1336,77 +1336,113 @@ namespace mig5ae870 {
 struct cSPEditorHandle_s005ae870 {
     void* GetEditorBlock();   // 0x0047e6c0
 };
+struct LimbJoint;
 struct cSPEditorLimbStructure_s005ae870 {
     cSPEditorLimbStructure_s005ae870* Ctor();   // 0x00488850
-    __forceinline void BuildLimb(void* block, bool isEmpty, void* joint)
+    __forceinline void BuildLimb(void* block, bool isBase, bool flag)
     {
-        ((SP::cSPEditorLimbStructure_s0048_8600*)this)->BuildLimb((SP::cSPEditorBlock_s0048_8600*)block, isEmpty, joint != 0);
+        ((SP::cSPEditorLimbStructure_s0048_8600*)this)->BuildLimb((SP::cSPEditorBlock_s0048_8600*)block, isBase, flag);
     }
-    __forceinline void* Joints(void* block)
+    __forceinline LimbJoint* FindJoint(void* block)
     {
-        return ((SP::cSPEditorLimbStructure_s0048_a4e0*)this)->FindJoint((SP::cSPEditorBlock_s0048_a4e0*)block);
+        return (LimbJoint*)((SP::cSPEditorLimbStructure_s0048_a4e0*)this)->FindJoint((SP::cSPEditorBlock_s0048_a4e0*)block);
     }
     __forceinline void Rebuild(void* block)
     {
         ((SP::cSPEditorLimbStructure_s0048_9530*)this)->Rebuild((mig_0044f240::D_0044f240*)block);
     }
 };
+struct BlockPosition { float x, y, z; };
 struct cSPEditorBlock_s005ae870 {
-    char pad0[0x33c];
-    cSPEditorBlock_s005ae870* mParentBlock;   // +0x33c
+    char pad0[0x48];
+    BlockPosition mPosition;                        // +0x48
+    char pad54[0x33c - 0x54];
+    cSPEditorBlock_s005ae870* mSymmetricBlock;      // +0x33c
     char pad340[0xa0];
-    cSPEditorLimbStructure_s005ae870* mSkinRegion;  // +0x3e0
+    cSPEditorBlock_s005ae870* mLimbBlock;           // +0x3e0
     __forceinline bool HasAnyBlockFlag() { return ((m00435d40::Entity*)this)->HasAnyBlockFlag(); }
 };
-struct ManipImplA { void* Ctor(); };  // 0x005a8580
-struct ManipImplB { void* Ctor(); };  // 0x005a8e30
-struct ManipImplC { void* Ctor(); };  // 0x005a7890
+struct ManipImpl {
+    virtual int AddRef();
+    virtual int Release();
+};
+struct ManipImplA { ManipImpl* Ctor(); };  // 0x005a8580
+struct ManipImplB { ManipImpl* Ctor(); };  // 0x005a8e30
+struct ManipImplC { ManipImpl* Ctor(); };  // 0x005a7890
 struct ViewerObj { void ScreenFit(float x, float y, float* out1, float* out2); };  // 0x007c4730
 struct FloatVec { void AssignFrom(void* src); };  // 0x0050d4e0
 
 struct SPVectorU32 {
-    int* begin;   // +0
-    int* end;     // +4
-    int* cap;     // +8
+    unsigned* begin;   // +0
+    unsigned* end;     // +4
+    unsigned* cap;     // +8
+    char pad0c[8];
     void DoInsertValue(unsigned* pos, const unsigned& value);   // 0x004558a0
-};
-static void VecPush(SPVectorU32& v, unsigned value)
-{
-    if (v.end < v.cap) {
-        if (v.end != 0)
-            *v.end = (int)value;
-        v.end += 1;
-    } else {
-        v.DoInsertValue((unsigned*)v.end, value);
+    int size() const { return (int)(end - begin); }
+    void push_back(const unsigned& value)
+    {
+        if (end < cap) {
+            unsigned* const place = end++;
+            if (place)
+                *place = value;
+        } else {
+            DoInsertValue(end, value);
+        }
     }
-}
+};
+struct LimbJoint {
+    void*       mJointBlock;    // +0x00
+    LimbJoint*  mUpperJoint;    // +0x04
+    SPVectorU32 mLowerJoints;   // +0x08
+    char        pad1c[0x64 - 0x1c];
+    int         mKind;          // +0x64
+};
+// The manipulator's implementation pointer: counted through the object's first two virtual functions.
+struct ManipImplRef {
+    ManipImpl* mpObject;
+    void operator=(ManipImpl* object)
+    {
+        ManipImpl* const old = mpObject;
+        if (object != old) {
+            if (object)
+                object->AddRef();
+            mpObject = object;
+            if (old)
+                old->Release();
+        }
+    }
+};
 
 struct ManipLimb {
     char pad00[0x1c];
     void* mHandle;          // +0x1c
-    void* mManipImpl;       // +0x20
-    void* mPrimaryLimb;     // +0x24
-    void* mSecondaryLimb;   // +0x28
+    cSPEditorLimbStructure_s005ae870* mLimb;           // +0x20
+    cSPEditorLimbStructure_s005ae870* mPrimaryLimb;    // +0x24
+    cSPEditorLimbStructure_s005ae870* mSecondaryLimb;  // +0x28
     SPVectorU32 mBlocksA;   // +0x2c
-    char pad38[8];
     SPVectorU32 mBlocksB;   // +0x40
-    char pad4c[8];
     SPVectorU32 mBlocksC;   // +0x54
-    char pad60[0x58];
-    void* mBlock;           // +0xb8
-    void* mParentBlock;     // +0xbc
+    char pad68[0x50];
+    cSPEditorBlock_s005ae870* mBlock;           // +0xb8
+    cSPEditorBlock_s005ae870* mSymmetricBlock;  // +0xbc
     float mC0;              // +0xc0
     float mC4;              // +0xc4
     char padc8[0xc];
-    float mD4, mD8, mDC;    // +0xd4
-    float mE0, mE4, mE8;    // +0xe0
-    float mEC, mF0, mF4;    // +0xec
-    int   mF8;              // +0xf8
-    int   mFC;              // +0xfc
-    void* m104;             // +0x104
+    BlockPosition mStart;    // +0xd4
+    BlockPosition mCurrent;  // +0xe0
+    BlockPosition mBlockStart;  // +0xec
+    int   mKind;            // +0xf8
+    int   mStartKind;       // +0xfc
+    int   pad100;
+    ManipImplRef mImpl;     // +0x104
 
     void Init(void* handle, void* block, void* h3, float px, float py, float pz, unsigned char mode);
 };
+static __forceinline cSPEditorLimbStructure_s005ae870* NewLimbStructure()
+{
+    void* const memory = operator new[](0x54, "Editor", 0, 0, 0, 0);
+    return memory ? ((cSPEditorLimbStructure_s005ae870*)memory)->Ctor() : 0;
+}
 
 }  // namespace mig5ae870
 
@@ -1414,141 +1450,125 @@ struct ManipLimb {
 void mig5ae870::ManipLimb::Init(void* handle, void* block, void* h3,
                                 float px, float py, float pz, unsigned char mode)
 {
-    ManipLimb* self = this;
-    self->mHandle = h3;
-    if (handle != 0) {
-        self->mBlock = ((cSPEditorHandle_s005ae870*)handle)->GetEditorBlock();
-    } else if ((mode & 8) != 0 && (mode & 2) == 0) {
-        void* root = SP::EditorUtils::GetLimbRoot((SP::cSPEditorBlock_s004a_5970 *)block);
-        self->mBlock = root;
-        px = (*(float*)((char*)root + 0x48) - *(float*)((char*)block + 0x48)) + px;
-        py = py + (*(float*)((char*)root + 0x4c) - *(float*)((char*)block + 0x4c));
-        pz = pz + (*(float*)((char*)root + 0x50) - *(float*)((char*)block + 0x50));
+    BlockPosition& position = *(BlockPosition*)&px;
+    mHandle = h3;
+    if (handle) {
+        mBlock = (cSPEditorBlock_s005ae870*)((cSPEditorHandle_s005ae870*)handle)->GetEditorBlock();
+    } else if ((mode & 8) && !(mode & 2)) {
+        mBlock = (cSPEditorBlock_s005ae870*)SP::EditorUtils::GetLimbRoot((SP::cSPEditorBlock_s004a_5970 *)block);
+        const BlockPosition& from = ((cSPEditorBlock_s005ae870*)block)->mPosition;
+        const BlockPosition& to = mBlock->mPosition;
+        const float dx = to.x - from.x;
+        const float dy = to.y - from.y;
+        const float dz = to.z - from.z;
+        position.x = position.x + dx;
+        position.y = position.y + dy;
+        position.z = position.z + dz;
     } else {
-        self->mBlock = block;
+        mBlock = (cSPEditorBlock_s005ae870*)block;
     }
 
-    void* mem = operator new[](0x54, "Editor", 0, 0, 0, 0);
-    self->mManipImpl = (mem != 0) ? ((cSPEditorLimbStructure_s005ae870*)mem)->Ctor() : 0;
-    bool isEmpty = (handle == 0);
-    cSPEditorBlock_s005ae870* blk = (cSPEditorBlock_s005ae870*)self->mBlock;
-    ((cSPEditorLimbStructure_s005ae870*)self->mManipImpl)->BuildLimb(blk, isEmpty, 0);
-    self->mSecondaryLimb = 0;
-
-    if (*(int*)((char*)blk + 0x3e0) == 0) {
-        self->mPrimaryLimb = 0;
-        if (handle != 0) {
-            cSPEditorBlock_s005ae870* parent = blk->mParentBlock;
-            if (parent != 0 && *(int*)((char*)parent + 0x3e0) != 0) {
-                mem = operator new[](0x54, "Editor", 0, 0, 0, 0);
-                self->mSecondaryLimb = (mem != 0) ? ((cSPEditorLimbStructure_s005ae870*)mem)->Ctor() : 0;
-                ((cSPEditorLimbStructure_s005ae870*)self->mSecondaryLimb)->BuildLimb(
-                    *(void**)((char*)parent + 0x3e0), false, 0);
-            }
-        }
+    cSPEditorLimbStructure_s005ae870* limb = NewLimbStructure();
+    mLimb = limb;
+    ((SP::cSPEditorLimbStructure_s0048_8600*)limb)->BuildLimb((SP::cSPEditorBlock_s0048_8600*)mBlock, handle == 0, false);
+    mSecondaryLimb = 0;
+    if (mBlock->mLimbBlock) {
+        limb = NewLimbStructure();
+        mPrimaryLimb = limb;
+        ((SP::cSPEditorLimbStructure_s0048_8600*)limb)->BuildLimb((SP::cSPEditorBlock_s0048_8600*)mBlock->mLimbBlock, handle == 0, false);
     } else {
-        mem = operator new[](0x54, "Editor", 0, 0, 0, 0);
-        self->mPrimaryLimb = (mem != 0) ? ((cSPEditorLimbStructure_s005ae870*)mem)->Ctor() : 0;
-        ((cSPEditorLimbStructure_s005ae870*)self->mPrimaryLimb)->BuildLimb(
-            *(void**)((char*)blk + 0x3e0), isEmpty, 0);
-    }
-
-    // Collect the joint list from the primary limb into mBlocksA.
-    cSPEditorLimbStructure_s005ae870* impl = (cSPEditorLimbStructure_s005ae870*)self->mManipImpl;
-    void* joints = impl->Joints(blk);
-    void* first = *(void**)((char*)joints + 4);
-    if (first == 0) {
-        VecPush(self->mBlocksA, (unsigned)joints);
-    } else {
-        int n = (*(int*)((char*)first + 0xc) - *(int*)((char*)first + 8)) >> 2;
-        for (int i = 0; i < n; i++) {
-            int* v = (int*)(*(int*)((char*)first + 8) + i * 4);
-            VecPush(self->mBlocksA, (unsigned)*v);
+        mPrimaryLimb = 0;
+        if (handle && mBlock->mSymmetricBlock && mBlock->mSymmetricBlock->mLimbBlock) {
+            limb = NewLimbStructure();
+            mSecondaryLimb = limb;
+            ((SP::cSPEditorLimbStructure_s0048_8600*)limb)->BuildLimb((SP::cSPEditorBlock_s0048_8600*)mBlock->mSymmetricBlock->mLimbBlock, false, false);
         }
     }
 
-    if (self->mPrimaryLimb != 0) {
-        joints = ((cSPEditorLimbStructure_s005ae870*)self->mPrimaryLimb)->Joints(
-            *(void**)((char*)blk + 0x3e0));
-        void* f2 = *(void**)((char*)joints + 4);
-        if (f2 == 0) {
-            VecPush(self->mBlocksB, (unsigned)joints);
+    LimbJoint* joint = mLimb->FindJoint(mBlock);
+    {
+        LimbJoint* const upper = joint->mUpperJoint;
+        if (upper) {
+            const int count = upper->mLowerJoints.size();
+            for (int i = 0; i < count; ++i)
+                mBlocksA.push_back(upper->mLowerJoints.begin[i]);
         } else {
-            int n = (*(int*)((char*)f2 + 0xc) - *(int*)((char*)f2 + 8)) >> 2;
-            for (int i = 0; i < n; i++) {
-                int* v = (int*)(*(int*)((char*)f2 + 8) + i * 4);
-                VecPush(self->mBlocksB, (unsigned)*v);
-            }
+            mBlocksA.push_back((const unsigned&)joint);
+        }
+    }
+    if (mPrimaryLimb) {
+        LimbJoint* primary = mPrimaryLimb->FindJoint(mBlock->mLimbBlock);
+        LimbJoint* const upper = primary->mUpperJoint;
+        if (upper) {
+            const int count = upper->mLowerJoints.size();
+            for (int i = 0; i < count; ++i)
+                mBlocksB.push_back(upper->mLowerJoints.begin[i]);
+        } else {
+            mBlocksB.push_back((const unsigned&)primary);
+        }
+    }
+    if (mSecondaryLimb) {
+        LimbJoint* const secondary = mSecondaryLimb->FindJoint(mBlock->mSymmetricBlock->mLimbBlock);
+        if (secondary) {
+            const int count = secondary->mLowerJoints.size();
+            for (int i = 0; i < count; ++i)
+                mBlocksC.push_back(secondary->mLowerJoints.begin[i]);
         }
     }
 
-    if (self->mSecondaryLimb != 0) {
-        joints = ((cSPEditorLimbStructure_s005ae870*)self->mSecondaryLimb)->Joints(
-            blk->mParentBlock->mSkinRegion);
-        if (joints != 0) {
-            int n = (*(int*)((char*)joints + 0xc) - *(int*)((char*)joints + 8)) >> 2;
-            for (int i = 0; i < n; i++) {
-                int* v = (int*)(*(int*)((char*)joints + 8) + i * 4);
-                VecPush(self->mBlocksC, (unsigned)*v);
-            }
+    if (handle) {
+        ManipImpl* impl;
+        bool assign = false;
+        switch (joint->mKind) {
+        case 0:
+            mKind = 0;
+            break;
+        case 1: {
+            mKind = 1;
+            void* const memory = operator new[](0x78, "Editor", 0, 0, 0, 0);
+            impl = memory ? ((ManipImplA*)memory)->Ctor() : 0;
+            assign = true;
+            break;
         }
-    }
-
-    // Limb kind / manipulation implementation selection.
-    if (handle == 0) {
-        self->mF8 = blk->HasAnyBlockFlag() ? 7 : 6;
+        case 5:
+            mKind = 5;
+            break;
+        case 4:
+            mKind = 4;
+            break;
+        case 3: {
+            void* const memory = operator new[](0x78, "Editor", 0, 0, 0, 0);
+            mImpl = memory ? ((ManipImplC*)memory)->Ctor() : 0;
+        }
+        default:
+            mKind = 3;
+            break;
+        case 2: {
+            mKind = 2;
+            void* const memory = operator new[](0x78, "Editor", 0, 0, 0, 0);
+            impl = memory ? ((ManipImplB*)memory)->Ctor() : 0;
+            assign = true;
+            break;
+        }
+        }
+        if (assign)
+            mImpl = impl;
+    } else if (mBlock->HasAnyBlockFlag()) {
+        mKind = 7;
     } else {
-        void* newImpl = 0;
-        bool doSwap = false;
-        switch (*(int*)((char*)joints + 100)) {
-        case 0: self->mF8 = 0; break;
-        case 1:
-            self->mF8 = 1;
-            { void* m = operator new[](0x78, "Editor", 0, 0, 0, 0);
-              if (m) newImpl = ((ManipImplA*)m)->Ctor(); }
-            doSwap = true;
-            break;
-        case 2:
-            self->mF8 = 2;
-            { void* m = operator new[](0x78, "Editor", 0, 0, 0, 0);
-              if (m) newImpl = ((ManipImplB*)m)->Ctor(); }
-            doSwap = true;
-            break;
-        case 3:
-            { void* m = operator new[](0x78, "Editor", 0, 0, 0, 0);
-              if (m) newImpl = ((ManipImplC*)m)->Ctor(); }
-            doSwap = true;
-            self->mF8 = 3;
-            break;
-        case 4: self->mF8 = 4; break;
-        case 5: self->mF8 = 5; break;
-        default: self->mF8 = 3; break;
-        }
-        if (doSwap) {
-            void* old = self->m104;
-            if (newImpl != old) {
-                if (newImpl != 0)
-                    (*(void(__thiscall**)(void*))*(void**)newImpl)(newImpl);   // vtbl slot 0
-                self->m104 = newImpl;
-                if (old != 0)
-                    (*(void(__thiscall**)(void*))((*(void***)old)[1]))(old);   // vtbl slot 1
-            }
-        }
+        mKind = 6;
     }
 
-    if (blk != 0)
-        self->mParentBlock = blk->mParentBlock;
-    self->mFC = self->mF8;
-    self->mD4 = px; self->mE0 = px;
-    self->mD8 = py; self->mE4 = py;
-    self->mDC = pz; self->mE8 = pz;
-    self->mEC = *(float*)((char*)blk + 0x48);
-    self->mF0 = *(float*)((char*)blk + 0x4c);
-    self->mF4 = *(float*)((char*)blk + 0x50);
-    impl->Rebuild(blk);
-    if (self->mPrimaryLimb != 0)
-        ((cSPEditorLimbStructure_s005ae870*)self->mPrimaryLimb)->Rebuild(
-            *(void**)((char*)blk + 0x3e0));
+    cSPEditorBlock_s005ae870* const current = mBlock;
+    if (current)
+        mSymmetricBlock = current->mSymmetricBlock;
+    mStartKind = mKind;
+    mStart = position;
+    mCurrent = position;
+    mBlockStart = current->mPosition;
+    mLimb->Rebuild(current);
+    if (mPrimaryLimb)
+        mPrimaryLimb->Rebuild(mBlock->mLimbBlock);
 }
 
 // globals this file uses, with the values the game starts with
