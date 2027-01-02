@@ -132,19 +132,8 @@ void SP::cCivilization::UpdateExpansionCity(SP::eVehiclePurpose purpose)
         else
             mReligiousExpansionCity = 0;
     }
-    if (!bNeedNewCity)
-    {
-        if (purpose == 0)
-        {
-            if (mBuildMilitaryUnitsTimer.GetElapsedTime() <= 40000)
-                return;
-        }
-        else
-        {
-            if (mBuildReligionUnitsTimer.GetElapsedTime() <= 50000)
-                return;
-        }
-    }
+    if (!bNeedNewCity && !((purpose == 0) ? (mBuildMilitaryUnitsTimer.GetElapsedTime() > 40000) : (mBuildReligionUnitsTimer.GetElapsedTime() > 50000)))
+        return;
 
     SP::cCity* pTarget = mDiploAttackCity;
     float bestScore = 0.0f;
