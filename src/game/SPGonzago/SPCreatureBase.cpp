@@ -5665,7 +5665,8 @@ void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
 
                 cSPVector3 delta = aim - attack->mPosition;
                 float len = Length(delta) + 1e-8f;
-                cSPVector3 dir = delta * (1.0f / len);
+                float inverse = 1.0f / len;
+                cSPVector3 dir = delta * inverse;
                 cCreatureAbility_s00c1_2640* ability = GetAbility(attack->mAttackIndex);
                 float step = Min(ability->mSpeed * deltaTime, len);
                 attack->mDistanceTraveled += step;
