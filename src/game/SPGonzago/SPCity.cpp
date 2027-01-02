@@ -19532,7 +19532,10 @@ void _E445()
     gPropDesc_mMessiahTimer = d;
 }
 
-struct Be4kVec { void** begin; void** cur; void** cap; int allocator[2]; };
+struct Be4kVec {
+  void** begin; void** cur; void** cap; int allocator[2];
+  __declspec(noalias) void DoInsertValue(void** pos, const struct Be4kRef& value);   // 0x00ae6d20
+};
 struct Be4kList {
   int** begin;
   int** end;
@@ -19554,6 +19557,9 @@ struct Be4kOwned : Be4kHead, Be4kOwnerPart {       // the owner part is a base c
   int mType;                                       // +0xb20
 };
 
+Simulator::tGameDataVectorT* CreateBuildingVector() throw(...);   // 0x00cd7d10
+extern "C" void ClearBuildingVector() throw(...);                 // 0x00d3d420
+extern "C" void IsBuildingNoun() throw(...);                      // 0x00b1e500
 struct Be4kRef { void* object; };
 
 // Appends a counted reference to the object.
@@ -19569,7 +19575,7 @@ static __forceinline void Be4kVecPush(Be4kVec* v, void* obj)
       if (ref.object) ((void (__thiscall*)(void*))VFn(ref.object, 0xc))(ref.object);
     }
   } else {
-    ((void (__thiscall*)(void*, void**, const Be4kRef*))FUN_00ae6d20)(v, v->cur, &ref);
+    v->DoInsertValue(v->cur, ref);
   }
   if (ref.object) ((void (__thiscall*)(void*))VFn(ref.object, 8))(ref.object);
 }
@@ -19579,7 +19585,7 @@ extern "C" void FUN_00be45b0(SP::cCivilization* civFilter, int ownerFilter) thro
 {
   void* mgr = SP::NounManager();
   Be4kList& list = *(Be4kList*)((char*)((void* (__thiscall*)(void*, int, int, int, int, int))FUN_00b21340)(
-      mgr, 0xcd7d10, 0xd3d420, 0xbe2e60, 0xb1e500, 0x24270c5) + 4);
+      mgr, (int)&CreateBuildingVector, (int)&ClearBuildingVector, 0xbe2e60, (int)&IsBuildingNoun, 0x24270c5) + 4);
   const int n = (int)(list.end - list.begin);
   Be4kVec vec;
   vec.begin = 0;
@@ -19629,7 +19635,7 @@ extern "C" void FUN_00be45b0(SP::cCivilization* civFilter, int ownerFilter) thro
   }
   void* mgr2 = SP::NounManager();
   Be4kList& list2 = *(Be4kList*)((char*)((void* (__thiscall*)(void*, int, int, int, int, int))FUN_00b21340)(
-      mgr2, 0xcd7d10, 0xd3d420, 0xae72d0, 0xb1e500, 0x18c6de8) + 4);
+      mgr2, (int)&CreateGameDataVector, (int)&Fn_00d3d420, 0xae72d0, (int)&FUN_00b1e500, 0x18c6de8) + 4);
   const int n2 = (int)(list2.end - list2.begin);
   for (int i = 0; i < n2; ++i) {
     Be4kOwned* elem = (Be4kOwned*)list2[i];
