@@ -5676,7 +5676,7 @@ void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
                 if (!attack->mbHoming || !targetSpatial) {
                     // ballistic step under planet gravity
                     cSPVector3 up = normalized_safe(attack->mPosition);
-                    float g = gravity * deltaTime;
+                    float g = (((gravity * deltaTime)));
                     attack->mVelocity = attack->mVelocity + up * g;
                     newPos = attack->mVelocity * deltaTime + attack->mPosition;
                     attack->mbHoming = SquaredLength(newPos) < SquaredLength(aim);
