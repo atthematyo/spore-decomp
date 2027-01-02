@@ -103,9 +103,11 @@ struct Vec3 {
   Vec3& operator=(const AxisVec& v) { x = v.x; y = v.y; z = v.z; return *this; }
   Vec3(float x_, float y_, float z_) : x(x_), y(y_), z(z_) {}
   void Set(float x_, float y_, float z_) { x = x_; y = y_; z = z_; }
+  Vec3& operator+=(const Vec3& v) { x += v.x; y += v.y; z += v.z; return *this; }
+  Vec3& operator-=(const Vec3& v) { x -= v.x; y -= v.y; z -= v.z; return *this; }
 };
-inline Vec3 operator-(const Vec3& a, const Vec3& b) { return Vec3(a.x - b.x, a.y - b.y, a.z - b.z); }
-inline Vec3 operator+(const Vec3& a, const Vec3& b) { return Vec3(a.x + b.x, a.y + b.y, a.z + b.z); }
+inline AxisVec operator-(const Vec3& a, const Vec3& b) { return AxisVec(a.x - b.x, a.y - b.y, a.z - b.z); }
+inline AxisVec operator+(const Vec3& a, const Vec3& b) { return AxisVec(a.x + b.x, a.y + b.y, a.z + b.z); }
 inline Vec3 operator*(const Vec3& a, float s) { return Vec3(a.x * s, a.y * s, a.z * s); }
 inline Vec3 Cross(const Vec3& a, const AxisVec& b) { return Vec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
 inline float Length(const Vec3& v) { return sqrtf(v.x * v.x + v.y * v.y + v.z * v.z); }
@@ -136,6 +138,7 @@ struct PathT : RefCountObj {
   float mReached;
   unsigned char mType, mCount, mPriority, mRoom;
   PathT() { mnRefCount = 0; }
+  Vec3 GetTarget() const { return mTarget; }
 };
 
 template <class T> struct ARC {
@@ -164,6 +167,8 @@ struct AnimData {
   char pad1[0x4c - 0x44];          // +0x44
   float mMovementSpeed;            // +0x4c
   float mRotationSpeed;            // +0x50
+  Vec3 GetActualPosition() const { return mActualPosition; }
+  const Vec3& GetActualPositionRef() const { return mActualPosition; }
   void SetTargetPosition(const Vec3* p, int a, int b);  // 0x59b0f0
   void SetTargetAngle(float angle, int b);              // 0x59b2f0
 };
@@ -183,6 +188,7 @@ struct PathVec {
   ARC<PathT>* mpBegin;
   ARC<PathT>* mpEnd;
   ARC<PathT>* mpCap;
+  unsigned size() const { return mpEnd - mpBegin; }
   void EraseFirst(ARC<PathT>* it);                              // 0x6b5990
   void PushBack(ARC<PathT>* end, ARC<PathT>* value);            // 0x5c8480
 };
@@ -203,6 +209,7 @@ struct PlayModeCreature : RefCountObj {
   ARC<PathT> mPathInWaiting;     // +0x38
   PathVec mPathList;             // +0x3c
 
+  Vec3 GetPosition() const { return mData->GetActualPosition(); }
   PathT* NewPath(const Vec3* pos, float speed, char type, float reached);  // 0x62cb20
   bool AtFirstTarget(const Vec3* p);                                      // 0x62cbc0
   void BlockOthers();                                                      // 0x62ca80
@@ -386,33 +393,32 @@ bool PlayModeCreature::MoveTo(int, int, bool go, bool follow) {
   PlayModeCreature* other = mPlayMode->mCreatures.mpBegin[0].p;
   if (follow && !Empty(other->mPathList)) {
     if (!Empty(mPathList) && mPathList.mpBegin[0].p->mType == 1) return true;
-    Vec3 otherPos = other->mData->mActualPosition;
-    Vec3 target = other->mPathList.mpBegin[0].p->mTarget;
+    Vec3 otherPos = other->mData->GetActualPosition();
+    Vec3 target = other->mPathList.mpBegin[0].p->GetTarget();
     Vec3 dir = target - otherPos;
     dir.z = 0.0f;
     dir = Normalize(dir);
     Vec3 side = Cross(dir, kUp);
     side = Normalize(side);
-    Vec3 pos = mData->mActualPosition;
-    Vec3 toMe = pos - otherPos;
-    toMe.z = 0.0f;
-    toMe = Normalize(toMe);
-    Vec3 fwd = kFwd;
-    fwd = RotateByQuat(fwd, other->mAnimCreature->mRotation);
-    fwd = Normalize(fwd);
-    float dot = SignedDot(&fwd, &toMe, &kUp);
+    Vec3 pos = mData->GetActualPosition();
+    otherPos = pos - otherPos;
+    otherPos.z = 0.0f;
+    otherPos = Normalize(otherPos);
+    dir = kFwd;
+    dir = RotateByQuat(dir, other->mAnimCreature->mRotation);
+    dir = Normalize(dir);
+    float dot = SignedDot(&dir, &otherPos, &kUp);
     Vec3 offset = side * (other->mCollisionRadius + mCollisionRadius);
     Vec3 newPos;
     if (dot < sPi)
-      newPos.Set(offset.x + pos.x, offset.y + pos.y, offset.z + pos.z);
+      newPos = AxisVec(offset.x + pos.x, offset.y + pos.y, offset.z + pos.z);
     else
-      newPos.Set(pos.x - offset.x, pos.y - offset.y, pos.z - offset.z);
+      newPos = AxisVec(pos.x - offset.x, pos.y - offset.y, pos.z - offset.z);
     if (Length(newPos) > 5.0f) {
-      const Vec3 twice = offset * 2.0f;
       if (dot < sPi)
-        newPos.Set(pos.x - twice.x, pos.y - twice.y, pos.z - twice.z);
+        newPos = pos - offset * 2.0f;
       else
-        newPos.Set(twice.x + pos.x, twice.y + pos.y, twice.z + pos.z);
+        newPos = offset * 2.0f + pos;
     }
     PathT* np = NewPath(&newPos, 2.0f, 0, 0.2f);
     if (np) {
@@ -428,16 +434,11 @@ bool PlayModeCreature::MoveTo(int, int, bool go, bool follow) {
   Vec3 cur = mData->mActualPosition;
   if (Empty(mPathList)) {
     mData->SetTargetPosition(&cur, 0, 1);
-    return mPathInWaiting.p != 0;
+    return mPathInWaiting.p;
   }
-  unsigned i = 0;
-  if (((char*)mPathList.mpEnd - (char*)mPathList.mpBegin) >> 2 != 1) {
-    ARC<PathT>* pp = mPathList.mpBegin;
-    do {
-      if (pp->p->mPriority == 1) break;
-      ++i;
-      ++pp;
-    } while (i < (unsigned)((((char*)mPathList.mpEnd - (char*)mPathList.mpBegin) >> 2) - 1));
+  unsigned i;
+  for (i = 0; i < mPathList.size() - 1; ++i) {
+    if (mPathList.mpBegin[i].p->mPriority == 1) break;
   }
   PathT* sp = mPathList.mpBegin[i].p;
   unsigned type = sp->mType;
@@ -454,7 +455,8 @@ bool PlayModeCreature::MoveTo(int, int, bool go, bool follow) {
     bool done;
     do {
       Vec3 raw;
-      done = mPath->GetNextPathPoint(&raw);
+      CasualPath* path = mPath;
+      done = path->GetNextPathPoint(&raw);
       point.x = raw.x;
       point.y = raw.y;
       if (point.x != cur.x || point.y != cur.y || point.z != cur.z) {
@@ -472,7 +474,8 @@ bool PlayModeCreature::MoveTo(int, int, bool go, bool follow) {
   mPlayMode->StopWalk(mAnimCreature, mCreatureID);
   if (mPathList.mpBegin[i].p->mPriority == 1) {
     if (mPathInWaiting.p != 0) mPathInWaiting.Reset();
-    PathT* np = NewPath(&mPathList.mpBegin[i].p->mTarget, 1.5f, 0, 0.2f);
+    PathT* src = mPathList.mpBegin[i].p;
+    PathT* np = NewPath(&src->mTarget, 1.5f, 0, 0.2f);
     mPathInWaiting = np;
     mPathInWaiting.p->mSpeed = mPathList.mpBegin[i].p->mSpeed;
     mPathInWaiting.p->mType = mPathList.mpBegin[i].p->mType;
