@@ -3562,8 +3562,12 @@ struct TerrainEditorStub_s00f68d50 {
                                  const cBrushTextureInfo_s00f68d50& texInfo, int numSubdiv);
     void TessellateBrush(QuadVertex_s00f68d50* vertices, void* indices, const Vec3_s00f68d50* corners, int cornerCount,
                          int divisions, int vertexCount, int indexCount);          // 0x00f687f0
-    __declspec(noalias) void GetBrushVertexData(const cBrushHeightInfo_s00f68d50& heightInfo, const cBrushTextureInfo_s00f68d50& texInfo,
-                            float* out);                                           // 0x00f675b0
+    // SP::cTerrainEditor::BuildMiscParams (0x00f675b0), defined above on the editor's other view of this class.
+    void BuildMiscParams(const cBrushHeightInfo_s00f68d50& heightInfo, const cBrushTextureInfo_s00f68d50& texInfo,
+                         QuadVertex_s00f68d50::Misc& out)
+    {
+        ((SP::cTerrainEditor_s00fc1d0*)this)->B0((u32)&heightInfo, (u32)&texInfo, &out.a);
+    }
 };
 }
 
@@ -3595,22 +3599,36 @@ static __forceinline cSPVector3 Difference(const cSPVector3& a, const cSPVector3
 {
     return cSPVector3(a.x - b.x, a.y - b.y, a.z - b.z);
 }
+// Component i of a three-float vector (0 = x).
+template <class V>
+static __forceinline const float& Component(const V& v, int i)
+{
+    return (&v.x)[i];
+}
+// The component that lies byteOffset bytes into the vector (a component index times 4).
+static __forceinline const float& ComponentAt(const cSPVector3& v, int byteOffset)
+{
+    return *(const float*)((const char*)&v + byteOffset);
+}
 template <class V>
 static __forceinline cSPVector3 Normalized(const V& v)
 {
-    const float inv = (float)(1.0 / sqrt((double)v.z * (double)v.z + (double)v.y * (double)v.y + (double)v.x * (double)v.x));
-    return cSPVector3(v.x * inv, v.y * inv, v.z * inv);
+    const float inv = (float)(1.0 / sqrt((double)Component(v, 2) * (double)Component(v, 2) +
+                                         (double)Component(v, 1) * (double)Component(v, 1) +
+                                         (double)Component(v, 0) * (double)Component(v, 0)));
+    return cSPVector3(Component(v, 0) * inv, Component(v, 1) * inv, Component(v, 2) * inv);
 }
 static __forceinline float Dot(const cSPVector3& a, const cSPVector3& b)
 {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
-static __forceinline float DotA(const cSPVector3& a, const cSPVector3& b)
+// The same product summed term by term: x, then z, then y.
+static __forceinline float DotByTerms(const cSPVector3& a, const cSPVector3& b)
 {
-    float s = a.x * b.x;
-    s += a.z * b.z;
-    s += a.y * b.y;
-    return s;
+    float sum = a.x * b.x;
+    sum += a.z * b.z;
+    sum += a.y * b.y;
+    return sum;
 }
 
 // A triangle fan over the corners (1/512 units, y flipped), then each division cuts every triangle in four.
@@ -3669,13 +3687,15 @@ bool TE::TerrainEditorStub_s00f68d50::LoadBuffersForQuadBrush(const Vec3_s00f68d
                                                  const cBrushHeightInfo_s00f68d50& heightInfo,
                                                  const cBrushTextureInfo_s00f68d50& texInfo, int numSubdiv)
 {
+    // Vertex and index counts after the subdivisions: every pass cuts each triangle in four.
     int n = numVerts - 2;
     int nv = numVerts;
     int ni = 3 * n;
-    int* pnv = &nv; int* pni = &ni;
+    int* const vertexCount = &nv;
+    int* const indexCount = &ni;
     for (int i = 0; i < numSubdiv; ++i) {
-        *pnv += 3 * n;
-        *pni = 12 * n;
+        *vertexCount += 3 * n;
+        *indexCount = 12 * n;
         n *= 4;
     }
 
@@ -3686,34 +3706,38 @@ bool TE::TerrainEditorStub_s00f68d50::LoadBuffersForQuadBrush(const Vec3_s00f68d
 
     TessellateBrush(vbuf, ibuf, verts, numVerts, numSubdiv, nv, ni);
 
+    // The cube face picks which component of the face point goes to which axis, and the sign of two of them.
     const unsigned char* axes = gCubeFaceAxes[face >> 1];
     const float sign = (face & 1) ? -1.0f : 1.0f;
     cSPVector3 faceSigns(sign, 1.0f, sign);
     cSPVector3 signs;
     const int ia = axes[0] * 4;
-    signs.x = *(float*)((char*)&faceSigns + ia);
+    signs.x = ComponentAt(faceSigns, ia);
     const int ib = axes[1] * 4;
-    signs.y = *(float*)((char*)&faceSigns + ib);
+    signs.y = ComponentAt(faceSigns, ib);
     const int ic = axes[2] * 4;
-    signs.z = *(float*)((char*)&faceSigns + ic);
+    signs.z = ComponentAt(faceSigns, ic);
 
     QuadVertex_s00f68d50::Misc misc;
-    ((SP::cTerrainEditor_s00fc1d0*)this)->B0((u32)&heightInfo, (u32)&texInfo, (float*)&misc);
+    BuildMiscParams(heightInfo, texInfo, misc);
 
     cSPVector4 plane(texInfo.mTexturePlane.x, texInfo.mTexturePlane.y, texInfo.mTexturePlane.z, texInfo.mTexturePlane.w);
     cSPVector3 zeroUV(texInfo.mZeroUVLoc.x, texInfo.mZeroUVLoc.y, texInfo.mZeroUVLoc.z);
     cSPVector3 dirU(texInfo.mDirectionU.x, texInfo.mDirectionU.y, texInfo.mDirectionU.z);
     cSPVector3 dirV(texInfo.mDirectionV.x, texInfo.mDirectionV.y, texInfo.mDirectionV.z);
 
-    float t;    // deliberately left uninitialized, as in the original
+    float t;    // not initialised: a ray parallel to the texture plane keeps the value of the vertex before
     for (int i = 0; i < nv; ++i) {
-        cSPVector3 a(vbuf[i].mPosition.x, 1.0f - vbuf[i].mPosition.y, 1.0f);
-        Vec3_s00f68d50 n3;
-        n3.x = (*(float*)((char*)&a + ia) * 2.0f - 1.0f) * signs.x;
-        n3.y = (*(float*)((char*)&a + ib) * 2.0f - 1.0f) * signs.y;
-        n3.z = (*(float*)((char*)&a + ic) * 2.0f - 1.0f) * signs.z;
-        const cSPVector3 dir = Normalized(n3);
-        const float denom = DotA(dir, *(const cSPVector3*)&plane);
+        // The face point, its y flipped, mapped to the cube and pushed out to the unit sphere.
+        cSPVector3 facePoint(vbuf[i].mPosition.x, 1.0f - vbuf[i].mPosition.y, 1.0f);
+        Vec3_s00f68d50 cubePoint;
+        cubePoint.x = (ComponentAt(facePoint, ia) * 2.0f - 1.0f) * signs.x;
+        cubePoint.y = (ComponentAt(facePoint, ib) * 2.0f - 1.0f) * signs.y;
+        cubePoint.z = (ComponentAt(facePoint, ic) * 2.0f - 1.0f) * signs.z;
+        const cSPVector3 dir = Normalized(cubePoint);
+
+        // Where the ray from the planet's centre through the vertex meets the texture plane.
+        const float denom = DotByTerms(dir, *(const cSPVector3*)&plane);
         if (denom != 0.0f)
             t = -((Dot(*(const cSPVector3*)&plane, cSPVector3(0.0f, 0.0f, 0.0f)) + plane.w) / denom);
         const cSPVector3 d = Difference(Scaled(dir, t), zeroUV);
