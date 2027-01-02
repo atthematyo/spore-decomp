@@ -5397,7 +5397,7 @@ inline RwVector3 operator-(const RwVector3& a, const RwVector3& b)
     result.z = a.z - b.z;
     return result;
 }
-inline cSPVector3 operator*(const RwVector3& a, float s) { return cSPVector3(a.x * s, a.y * s, a.z * s); }
+inline cSPVector3 operator*(const RwVector3& a, const float& s) { return cSPVector3(a.x * s, a.y * s, a.z * s); }
 inline cSPVector3 Cross(const RwVector3& a, const RwVector3& b)
 {
     return cSPVector3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
@@ -5410,6 +5410,7 @@ struct BoundingBox {
     cSPVector3 mMax;
     BoundingBox();                                   // 0x00576b40
     void Set(const BoundingBox& other);              // 0x00571d60
+    cSPVector3 GetCenter() const { using namespace ranged_attack_vectors; return (mMax + mMin) * 0.5f; }
 };
 struct Transform_s00c1_2640 {
     unsigned short mFlags;     // bit0 scaled, bit1 rotated, bit2 translated
@@ -5438,7 +5439,7 @@ static inline cSPVector3 Vector3_Normalize(const cSPVector3& v)
     return out;
 }
 Matrix3 Matrix3FromFacingAndUp(const Vector3Ops& facing, const Vector3Ops& up);          // 0x0069b440
-Matrix3 Matrix3FromFacingAndUp(const cSPVector3& facing, const cSPVector3& up);          // 0x0069b440
+Matrix3* Matrix3FromFacingAndUp(Matrix3* out, const cSPVector3* facing, const cSPVector3* up);   // 0x0069b440
 extern "C" Matrix3 FUN_00afa0c0(const cSPVector3& x, const cSPVector3& y, const cSPVector3& z) throw(...);     // 0x00afa0c0
 cSPVector3 RotateVector_s00c1_2640(const cSPVector3& v, const RwQuaternion& q);                       // 0x0059aed0
 extern const cSPVector3 kUpAxis;                // 0x0168db54
@@ -5549,7 +5550,7 @@ struct cRangedAttack {                               // 0x34
 };
 struct cTargetCreature;
 struct cCombatant_s00c1_2640;
-static inline cTargetCreature* ToCreature(cCombatant_s00c1_2640* object);
+static inline cTargetCreature* ToCreature(cCombatant_s00c1_2640* const& object);
 struct bitset88 {
     void clear(uint32_t i)
     {
@@ -5578,7 +5579,7 @@ struct bitset88 {
         }
     }
 };
-static inline cTargetCreature* ToCreature(cCombatant_s00c1_2640* object)
+static inline cTargetCreature* ToCreature(cCombatant_s00c1_2640* const& object)
 {
     return object ? (cTargetCreature*)object->Cast(0xce9f6639) : 0;
 }
@@ -5620,7 +5621,7 @@ void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
         cRangedAttack* attack = &mRangedAttacks[i];
 
         cCombatant_s00c1_2640* target = attack->mpTarget;
-        cTargetCreature* creature = ToCreature(target);
+        cTargetCreature* creature = ToCreature(attack->mpTarget);
         cSpatialObject_s00c1_2640* targetSpatial = target ? target->ToSpatialObject() : 0;
 
         bool bRemove;
@@ -5639,15 +5640,15 @@ void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
                         boxScale = gameData->mSpatial.GetScale();
                     box.Set(targetSpatial->GetBoundingBox());
                     // scale the box about its centre
-                    cSPVector3 center((box.mMax.x + box.mMin.x) * 0.5f, (box.mMax.y + box.mMin.y) * 0.5f,
-                                   (box.mMax.z + box.mMin.z) * 0.5f);
+                    cSPVector3 center = box.GetCenter();
                     box.mMin = (box.mMin - center) * boxScale + center;
                     box.mMax = (box.mMax - center) * boxScale + center;
                     aim = (box.mMax + box.mMin) * 0.5f;
                 } else {
                     cSpatialObject_s00c1_2640* self = &mSpatial;
                     const BoundingBox& extents = self->GetLocalExtents();
-                    cSPVector3 up = normalized_safe(self->GetPosition()) * extents.mMax.z;
+                    cSPVector3 unit;
+                    cSPVector3 up = *SP::normalized_safe(&unit, &self->GetPosition()) * extents.mMax.z;
                     cSPVector3 ahead = self->GetDirection() * 10.0f;
                     aim = ahead + self->GetPosition() + up;
                 }
@@ -5676,7 +5677,8 @@ void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
                     cSPVector3 from;
                     if (attack->mpTrailEffect) {
                         Transform_s00c1_2640 t;
-                        from = attack->mpTrailEffect->GetTransform(t).mPos;
+                        attack->mpTrailEffect->GetTransform(t);
+                        from = t.mPos;
                     } else
                         from = attack->mPosition;
                     newPos = dir * step + from;
@@ -5685,8 +5687,12 @@ void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
                     Transform_s00c1_2640 t;
                     t.SetOffset(newPos);
                     Transform_s00c1_2640 current;
-                    t.SetScale(attack->mpTrailEffect->GetTransform(current).mScale);
-                    t.SetRotation(Matrix3FromFacingAndUp(Vector3_Normalize(dir), Vector3_Normalize(newPos)));
+                    attack->mpTrailEffect->GetTransform(current);
+                    t.SetScale(current.mScale);
+                    cSPVector3 facing;
+                    cSPVector3 up;
+                    Matrix3 rotation;
+                    t.SetRotation(*Matrix3FromFacingAndUp(&rotation, Vector3_Normalize(&facing, &dir), Vector3_Normalize(&up, &newPos)));
                     attack->mpTrailEffect->SetTransform(t);
                 }
 
