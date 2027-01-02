@@ -3605,6 +3605,13 @@ static __forceinline float Dot(const cSPVector3& a, const cSPVector3& b)
 {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
+static __forceinline float DotA(const cSPVector3& a, const cSPVector3& b)
+{
+    float s = a.x * b.x;
+    s += a.z * b.z;
+    s += a.y * b.y;
+    return s;
+}
 
 // A triangle fan over the corners (1/512 units, y flipped), then each division cuts every triangle in four.
 // @ 0x00f687f0
@@ -3703,7 +3710,7 @@ bool TE::TerrainEditorStub_s00f68d50::LoadBuffersForQuadBrush(const Vec3_s00f68d
         n3.y = (*(float*)((char*)&a + ib) * 2.0f - 1.0f) * signs.y;
         n3.z = (*(float*)((char*)&a + ic) * 2.0f - 1.0f) * signs.z;
         const cSPVector3 dir = Normalized(n3);
-        const float denom = Dot(dir, *(const cSPVector3*)&plane);
+        const float denom = DotA(dir, *(const cSPVector3*)&plane);
         if (denom != 0.0f)
             t = -((Dot(*(const cSPVector3*)&plane, cSPVector3(0.0f, 0.0f, 0.0f)) + plane.w) / denom);
         const cSPVector3 d = Difference(Scaled(dir, t), zeroUV);
