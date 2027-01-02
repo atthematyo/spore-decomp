@@ -398,8 +398,7 @@ bool PlayModeCreature::MoveTo(int, int, bool go, bool follow) {
     Vec3 dir = target - otherPos;
     dir.z = 0.0f;
     dir = Normalize(dir);
-    Vec3 side = Cross(dir, kUp);
-    side = Normalize(side);
+    target = Normalize(Cross(dir, kUp));
     Vec3 pos = mData->GetActualPosition();
     otherPos = pos - otherPos;
     otherPos.z = 0.0f;
@@ -408,7 +407,7 @@ bool PlayModeCreature::MoveTo(int, int, bool go, bool follow) {
     dir = RotateByQuat(dir, other->mAnimCreature->mRotation);
     dir = Normalize(dir);
     float dot = SignedDot(&dir, &otherPos, &kUp);
-    Vec3 offset = side * (other->mCollisionRadius + mCollisionRadius);
+    Vec3 offset = target * (other->mCollisionRadius + mCollisionRadius);
     Vec3 newPos;
     if (dot < sPi)
       newPos = AxisVec(offset.x + pos.x, offset.y + pos.y, offset.z + pos.z);
