@@ -5547,6 +5547,16 @@ struct cRangedAttack {                               // 0x34
     EA::Swarm::cIVisualEffect_s00c1_2640* mpTrailEffect;        // +0x2c
     VisualEffectRef mpHitEffect;                     // +0x30
     void Reset();                                    // 0x00c0f490
+    // Where the projectile is drawn: the trail effect's position when there is one.
+    __forceinline RwVector3 GetTrailPosition()
+    {
+        if (mpTrailEffect) {
+            Transform_s00c1_2640 t;
+            mpTrailEffect->GetTransform(t);
+            return t.mPos;
+        }
+        return mPosition;
+    }
 };
 struct cTargetCreature;
 struct cCombatant_s00c1_2640;
@@ -5670,14 +5680,7 @@ void cCreatureBase_s00c1_2640::UpdateRangedAttacks(float deltaTime)
                     attack->mbHoming = SquaredLength(newPos) < SquaredLength(aim);
                 }
                 if (attack->mbHoming) {
-                    cSPVector3 from;
-                    if (attack->mpTrailEffect) {
-                        Transform_s00c1_2640 t;
-                        attack->mpTrailEffect->GetTransform(t);
-                        from = t.mPos;
-                    } else
-                        from = attack->mPosition;
-                    newPos = dir * step + from;
+                    newPos = dir * step + attack->GetTrailPosition();
                 }
                 if (attack->mpTrailEffect) {
                     Transform_s00c1_2640 t;
