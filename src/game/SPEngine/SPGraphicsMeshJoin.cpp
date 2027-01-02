@@ -775,9 +775,9 @@ inline const T& EltAtC(const cEltArrayRef& r, int i) { return *(const T*)(r.mDat
 template <typename T>
 __forceinline void CompactTriangles(const cEltArrayRef& posIdx, cEltArrayRef& adjIdx, cEltArrayRef& edgeMap,
                                     SpVector<int>& corners, SpVector<int>& remap, int nTris, int& numOut) {
-    for (int i = 0; i < nTris; i++) {
+    const int* tri = corners.data();
+    for (int i = 0; i < nTris; i++, tri += 3) {
         int i3 = i * 3;
-        const int* tri = &corners[i3];
         int degenerate = 0;
         if (EltAtC<T>(posIdx, tri[0]) == EltAtC<T>(posIdx, tri[1])) degenerate = 1;
         const T p2 = EltAtC<T>(posIdx, corners[i3 + 2]);
